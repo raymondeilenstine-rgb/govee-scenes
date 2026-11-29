@@ -10,14 +10,14 @@ Define lighting scenes for Govee lights in a YAML file and apply them from the c
 
 ## What works on these lamps
 
-Tested on the real lamps on 2026-11-29. The four reports in `docs/` have the detail.
+Tested on the real lamps on 2026-11-29. The five reports in `docs/` have the detail.
 
 | Capability | Result |
 |---|---|
 | Power, one colour per lamp, white temperature, brightness | Works on all three, over Govee's cloud API |
 | Govee's built-in scenes, started by name | Works. The floor lamp lists 32 and the table lamps 43, and the two lists differ. |
 | A plain colour after an effect, music mode or an app scene | Took every time in the second check |
-| Your own DIY scenes from the Govee Home app, started by name | Works, once `builtin` lists the scene. "New effect" started on the floor lamp and a table lamp. |
+| Your own DIY scenes from the Govee Home app, started by name | Works on all three, once `builtin` lists the scene |
 | Colour per segment (gradients) | Does not work. The lamps report 15 segments, accept the command and ignore it. |
 | LAN control | Not available. The Govee Home app does not offer the option for these lamps. |
 | Snapshots by name | Supported by the script, not yet tried: no snapshots are saved on these lamps |
@@ -85,7 +85,7 @@ scenes:
 
   stargazing:
     lights:
-      floor_lamp: {scene: "Universe", brightness: 40}   # one of Govee's effects
+      floor_lamp: {scene: "Night", brightness: 40}      # one of Govee's effects
       lamp_left:  {color: indigo, brightness: 15}
       lamp_right: {color: indigo, brightness: 15}
 ```
@@ -150,4 +150,4 @@ The script still handles both, for other Govee models:
 
 Each version is run against a mock of Govee's cloud API and LAN protocol that mirrors what the real account returned: the three lamps' capability lists, their real scene names, the DIY scene, and the account's app groups. All 17 scenes, discovery, effect listing, `preview`, name warnings, snapshots, both animation modes, rate-limit handling and the cloud and LAN fallback pass there.
 
-On the real lamps, four checks ran on 2026-11-29: the first version twice, then 0.2.0 twice. What 0.2.1 adds (`preview`, the `new_effect` scene and the Star effect in `stargazing`) has not yet been run on them.
+On the real lamps, five checks ran on 2026-11-29: the first version twice, 0.2.0 twice and 0.2.1 once. Everything described here has been run on them except snapshots, LAN control and gradients, which these lamps do not offer.
