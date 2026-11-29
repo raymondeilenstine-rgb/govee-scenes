@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# govee-scenes local files
+.env
+.govee_devices.json
+.govee_budget.json
