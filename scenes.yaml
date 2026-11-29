@@ -193,11 +193,11 @@ scenes:
       floor_lamp: {color: azure, brightness: 30}
 
   stargazing:
-    description: Govee's Star effect on the floor lamp, table lamps in dim indigo
+    description: Govee's Night effect on the floor lamp, table lamps in dim indigo
     lights:
-      # "Universe" turned out to be a still indigo on this lamp. "Star" is a
-      # guess at one that moves: try others with `preview floor_lamp <name>`.
-      floor_lamp: {scene: "Star", brightness: 40}
+      # "Universe" is a still indigo on this lamp and "Star" pulses too strongly.
+      # "Night" pulses gently (hardware check 5).
+      floor_lamp: {scene: "Night", brightness: 40}
       lamp_left:  {color: indigo, brightness: 15}
       lamp_right: {color: indigo, brightness: 15}
 
