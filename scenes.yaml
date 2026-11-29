@@ -1,0 +1,191 @@
+# Scenes for govee_scenes.py
+#
+# Hex colours must be quoted ("#FF8800"): an unquoted # starts a YAML comment.
+
+settings:
+  # auto   use the local network for any light that answers there, cloud otherwise
+  # cloud  always use Govee's cloud API
+  # lan    local network only (no API key needed; no segments or built-in scenes)
+  transport: auto
+
+  # Govee allows 10,000 cloud requests per API key per 24 hours. Animations
+  # stop when this many have been used, leaving the rest for everyday control.
+  daily_request_budget: 9000
+
+  # Seconds between colour updates while a scene animates.
+  cloud_animation_interval: 20   # each update is one request per light
+  lan_animation_interval: 0.5    # the local network has no limit
+
+  # A gradient is painted in at most this many bands, one cloud request each.
+  max_gradient_bands: 6
+
+
+# ---------------------------------------------------------------------------
+# Lights. `discover --write` replaces the PASTE placeholders with real IDs.
+# Optional per light:
+#   ip: 192.168.1.50   fixed address, if the LAN scan cannot find the light
+#   segments: 8        override the segment count the API reports (0 = none)
+# ---------------------------------------------------------------------------
+lights:
+  lamp_left:
+    sku: H6052
+    device: "24:85:86:0D:F5:DB:D2:B0"
+    segments: 0
+  lamp_right:
+    sku: H6052
+    device: "28:A1:0C:D7:0B:DD:94:C7"
+    segments: 0
+  floor_lamp:
+    sku: H6073
+    device: "54:3A:CA:34:38:39:73:38"
+    segments: 0
+
+
+# ---------------------------------------------------------------------------
+# Named colours, usable anywhere a colour is expected.
+# ---------------------------------------------------------------------------
+palette:
+  crimson: "#FF1A0A"
+  ember:   "#FF4A1C"
+  amber:   "#FF9A1F"
+  gold:    "#FFC21F"
+  rose:    "#FF2D78"
+  magenta: "#D81BFF"
+  violet:  "#7A3CFF"
+  indigo:  "#3A1FCC"
+  cobalt:  "#1F4BFF"
+  azure:   "#1FA8FF"
+  cyan:    "#00F0FF"
+  teal:    "#00C8B4"
+  seafoam: "#2DFFB3"
+  lime:    "#8CFF2D"
+  forest:  "#1FAF3C"
+
+
+# ---------------------------------------------------------------------------
+# Scenes.
+#
+# Each light in a scene takes one of:
+#   color: "#RRGGBB" | palette name | [r, g, b]
+#   kelvin: 2700                    white, by colour temperature
+#   gradient: [a, b, c]             blended along the light's segments; a light
+#                                   without segments shows the first colour
+#   scene: "Name"                   one of Govee's built-in scenes (see `builtin`)
+#   diy: "Name"                     one of your DIY scenes from the Govee app
+#   off: true
+# plus an optional brightness (1-100). A scene-level brightness is the default
+# for every light in it. `all:` stands for every light not named explicitly.
+# Lights a scene does not mention are left as they are.
+# ---------------------------------------------------------------------------
+scenes:
+
+  sunset:
+    description: Amber and rose lamps, floor lamp fading ember to violet
+    brightness: 55
+    lights:
+      lamp_left:  {color: amber}
+      lamp_right: {color: rose}
+      floor_lamp: {gradient: [ember, rose, violet]}
+
+  ocean:
+    description: Teal and cobalt lamps over an azure-to-seafoam floor lamp
+    brightness: 50
+    lights:
+      lamp_left:  {color: teal}
+      lamp_right: {color: cobalt}
+      floor_lamp: {gradient: [azure, teal, seafoam]}
+
+  forest:
+    description: Deep green with one warm gold accent
+    brightness: 45
+    lights:
+      lamp_left:  {color: forest}
+      lamp_right: {color: gold, brightness: 30}
+      floor_lamp: {gradient: [forest, lime, teal]}
+
+  nebula:
+    description: Violet and magenta lamps, floor lamp indigo to rose
+    brightness: 45
+    lights:
+      lamp_left:  {color: violet}
+      lamp_right: {color: magenta}
+      floor_lamp: {gradient: [indigo, violet, rose]}
+
+  neon:
+    description: High-contrast cyan and hot pink
+    brightness: 70
+    lights:
+      lamp_left:  {color: cyan}
+      lamp_right: {color: "#FF00C8"}
+      floor_lamp: {gradient: [violet, cobalt, cyan]}
+
+  embers:
+    description: Very dim reds for late at night
+    lights:
+      lamp_left:  {color: crimson, brightness: 15}
+      lamp_right: {color: ember, brightness: 15}
+      floor_lamp: {color: amber, brightness: 10}
+
+  reading:
+    description: Bright warm-white lamps, floor lamp as a low amber backdrop
+    lights:
+      lamp_left:  {kelvin: 3000, brightness: 90}
+      lamp_right: {kelvin: 3000, brightness: 90}
+      floor_lamp: {color: amber, brightness: 30}
+
+  wind_down:
+    description: Candle-warm and low, for the last half hour of the day
+    lights:
+      lamp_left:  {kelvin: 2200, brightness: 25}
+      lamp_right: {kelvin: 2200, brightness: 25}
+      floor_lamp: {color: ember, brightness: 12}
+
+  # --- Animated scenes: these keep running until Ctrl+C or --minutes --------
+  #
+  # animate:
+  #   mode: cycle      every light glides round the palette
+  #     period: 600    seconds for one full trip
+  #     phase: spread  lights evenly offset (default) | sync | {lamp_left: 0.25}
+  #     interval: 20   seconds between cloud updates (default from settings)
+  #   mode: shuffle    every `hold` seconds each light takes a new palette colour
+  #     hold: 60
+  #     fade: 5        crossfade seconds (local network only; cloud lights jump)
+  #   targets: [...]   lights to animate (default: all not given a fixed look)
+
+  aurora:
+    description: All three lights drift slowly through greens, blues and violet
+    brightness: 45
+    animate:
+      mode: cycle
+      palette: [seafoam, teal, azure, violet]
+      period: 600
+
+  campfire:
+    description: Warm colours trading places between the lights
+    brightness: 35
+    animate:
+      mode: shuffle
+      palette: [crimson, ember, amber, gold]
+      hold: 45
+      fade: 6
+
+  tide:
+    description: Floor lamp holds an ocean gradient while the lamps drift in step
+    brightness: 50
+    lights:
+      floor_lamp: {gradient: [azure, teal, seafoam]}
+    animate:
+      mode: cycle
+      palette: [teal, azure, cobalt]
+      period: 480
+      phase: sync
+
+  # Mixing in Govee's own effects. Run `builtin floor_lamp` to see the names
+  # your lamp offers, then uncomment and adjust:
+  #
+  # movie_night:
+  #   description: Floor lamp runs a built-in effect, lamps stay dim and still
+  #   lights:
+  #     floor_lamp: {scene: "Aurora", brightness: 40}
+  #     lamp_left:  {color: indigo, brightness: 15}
+  #     lamp_right: {color: indigo, brightness: 15}
