@@ -1,60 +1,70 @@
 # Govee custom scenes
 
-Define lighting scenes for your Govee lights in a YAML file and apply them from the command line. Set up for a bedroom with two H6052 table lamps and one H6073 floor lamp.
+Define lighting scenes for Govee lights in a YAML file and apply them from the command line. Set up for a bedroom with two H6052 table lamps and one H6073 floor lamp.
 
 | File | Purpose |
 |---|---|
-| `govee_scenes.py` | The scene engine. One file, needs Python 3.9+ and PyYAML. |
-| `scenes.yaml` | Your lights, a colour palette and 11 starter scenes. This is the file you edit. |
+| `govee_scenes.py` | The scene engine (version 0.2.0). One file, needs Python 3.9+ and PyYAML. |
+| `scenes.yaml` | The lights, a colour palette and 16 scenes. This is the file you edit. |
+| `docs/` | Hardware check reports: what was tried on the real lamps and what happened. |
 
-Keep both files in the same folder.
+## What works on these lamps
+
+Tested on the real lamps on 2026-11-29. The two reports in `docs/` have the detail.
+
+| Capability | Result |
+|---|---|
+| Power, one colour per lamp, white temperature, brightness | Works on all three, over Govee's cloud API |
+| Govee's built-in scenes, started by name | Works. The floor lamp lists 32 and the table lamps 43, and the two lists differ. |
+| A plain colour after an effect, music mode or an app scene | Took every time in the second check |
+| Colour per segment (gradients) | Does not work. The lamps report 15 segments, accept the command and ignore it. |
+| LAN control | Not available. The Govee Home app does not offer the option for these lamps. |
+| DIY scenes by name | Not available. Govee's API lists none for these lamps, even when the app has one. |
+| Snapshots by name | Supported by the script, not yet tried on the lamps |
+
+So a scene here gives each lamp either one colour or one of Govee's own effects. Several colours on a single lamp come only from Govee's effects.
+
+**If colours stop responding:** in the first check, colour commands were accepted but ignored until a colour was set once in the Govee Home app. The cause was never found and it did not happen again. If it does, set any colour in the app, re-apply the scene, and note what the lamp was doing beforehand.
 
 ## Setup
 
-1. **Install the one dependency.**
+1. **Install Python and the one dependency.** On Windows the command is `py`; on macOS and Linux it is usually `python3`.
    ```
-   pip install pyyaml
+   py -m pip install -r requirements.txt
    ```
-2. **Get an API key.** In the Govee Home app, open your profile's settings and choose *Apply for API Key*. Govee emails the key.
-3. **Store the key** in a file named `.env` beside `scenes.yaml`:
+2. **Get an API key.** In the Govee Home app: profile tab, gear icon, *Apply for API Key*. Govee emails the key. One key per account: applying again cancels the old one.
+3. **Store the key** in a file named `.env` beside `scenes.yaml`, as a single line:
    ```
    GOVEE_API_KEY=your-key-here
    ```
-   An environment variable named `GOVEE_API_KEY` works too.
-4. **Find your lights.** This fills the three placeholder IDs in `scenes.yaml`:
+   `.env` is ignored by Git. Keep it that way.
+4. **Find the lights.** For a fresh `scenes.yaml` with placeholder IDs:
    ```
-   python govee_scenes.py discover --write
+   py govee_scenes.py discover --write
    ```
-5. **Check left and right.** The two H6052 lamps are assigned in arbitrary order. Blink one, and swap the two `device:` values in `scenes.yaml` if it is the wrong lamp:
-   ```
-   python govee_scenes.py identify lamp_left
-   ```
+5. **Check left and right** with `py govee_scenes.py identify lamp_left`, and swap the two `device:` values if the wrong lamp blinks.
 6. **Apply a scene.**
    ```
-   python govee_scenes.py apply sunset
+   py govee_scenes.py apply sunset
    ```
-
-On macOS and Linux the command is usually `python3` rather than `python`.
-
-### Recommended: switch on LAN Control
-
-In the Govee Home app, open each light's settings and turn on *LAN Control*. The option can take a few minutes to appear after a light is added. With it on, the script reaches that light over your home network: changes are near-instant and animated scenes fade smoothly without using any of the cloud request allowance. Your computer has to be on the same network as the lights.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `discover [--write]` | Lists your lights with model, ID, segment count and LAN address. `--write` fills placeholder IDs in `scenes.yaml`. |
-| `list [-v]` | Lists scenes. `-v` shows what each light does. |
+| `list [-v]` | Lists scenes, and warns about any effect name Govee does not list for that lamp. `-v` shows what each light does. |
 | `apply SCENE` | Applies a scene. Animated scenes run until Ctrl+C. |
-| `apply SCENE --minutes 90 --then wind_down` | Runs an animated scene for 90 minutes, then applies a static one. |
+| `apply SCENE --minutes 90 --then wind_down` | Runs an animated scene for 90 minutes, then applies another scene. |
 | `off [LIGHT ...]` | Turns off the named lights, or all of them. |
+| `builtin LIGHT [--raw]` | Lists the built-in scenes, DIY scenes and snapshots Govee reports for a light. `--raw` prints Govee's reply as JSON. |
+| `discover [--write]` | Lists the account's lights with model, ID and LAN address. `--write` fills placeholder IDs in `scenes.yaml`. App groups and other devices are ignored. |
 | `identify LIGHT` | Blinks one light twice. |
-| `test-segments LIGHT` | Turns the light blue, then one segment at a time red, so you can see whether per-segment control works and how many segments exist. |
-| `builtin LIGHT` | Lists Govee's built-in scenes and your DIY scenes for a light. |
+| `test-segments LIGHT` | Turns the light blue, then one segment at a time red, to show whether per-segment control works. |
 | `status` | Shows each light's transport and today's cloud request count. |
 
 Add `--dry-run` to any command to print what would be sent without sending it.
+
+Run `builtin` once for each light. It saves that lamp's list of effect names, which is what `list` checks scenes against.
 
 ## Writing scenes
 
@@ -63,12 +73,18 @@ A scene names what each light should do. Lights a scene does not mention are lef
 ```yaml
 scenes:
   sunset:
-    description: Amber and rose lamps, floor lamp fading ember to violet
+    description: Amber and rose table lamps against a violet floor lamp
     brightness: 55                      # default for every light in the scene
     lights:
       lamp_left:  {color: amber}        # palette name
       lamp_right: {color: "#FF2D78"}    # hex, always quoted
-      floor_lamp: {gradient: [ember, rose, violet]}
+      floor_lamp: {color: violet}
+
+  stargazing:
+    lights:
+      floor_lamp: {scene: "Universe", brightness: 40}   # one of Govee's effects
+      lamp_left:  {color: indigo, brightness: 15}
+      lamp_right: {color: indigo, brightness: 15}
 ```
 
 Each light takes one of these, plus an optional `brightness` from 1 to 100:
@@ -76,11 +92,12 @@ Each light takes one of these, plus an optional `brightness` from 1 to 100:
 | Setting | Meaning |
 |---|---|
 | `color` | `"#RRGGBB"`, a palette name, or `[r, g, b]` |
-| `kelvin` | White by colour temperature, such as `2700`. Clamped to what the lamp supports. |
-| `gradient` | Colours blended along the light's segments. A light without segments shows the first colour. |
-| `scene` | One of Govee's built-in scenes, by name. See `builtin`. |
-| `diy` | One of your DIY scenes from the Govee app, by name. |
-| `off: true` | Turns the light off. |
+| `kelvin` | White by colour temperature, such as `2700`. Both models accept 2000 to 9000. |
+| `scene` | One of Govee's built-in scenes, by name. The name must be in that lamp's own list. |
+| `snapshot` | A snapshot saved in the Govee Home app, by name |
+| `diy` | A DIY scene from the Govee Home app, by name. Not listed by the API for these lamps. |
+| `gradient` | Colours blended along a light's segments. A light without segments shows the first colour. |
+| `off: true` | Turns the light off |
 
 `all:` stands for every light not named explicitly. Hex colours must be in quotes, because YAML treats a bare `#` as the start of a comment.
 
@@ -103,42 +120,29 @@ Add an `animate` block. The lights it drives are every light not given a fixed l
       mode: shuffle               # lights trade palette colours
       palette: [crimson, ember, amber, gold]
       hold: 45                    # seconds each colour stays
-      fade: 6                     # crossfade seconds, LAN only
 ```
 
-A scene can mix both: `tide` holds a gradient on the floor lamp while the two table lamps drift.
+On these lamps an animated scene sends each lamp a new colour every 20 seconds over the cloud, and keeps running in the terminal until it is stopped. For continuous motion with nothing left running, use one of Govee's built-in scenes instead.
 
-## Cloud and LAN
+## The cloud request allowance
 
-The script picks a route per light each time it runs (`transport: auto`).
+Govee allows 10,000 cloud requests per API key per day. Applying a scene costs three requests per light. An animated scene costs one request per light per step: three lights at the default 20-second step is 540 an hour. The script counts requests in `.govee_budget.json` and stops an animation once `daily_request_budget` (9,000 by default) is reached. If Govee answers "too many requests", the script waits and retries.
 
-| | Cloud API | LAN |
-|---|---|---|
-| Needs | API key, internet | LAN Control on, same network |
-| Colour, white, brightness, power | Yes | Yes |
-| Gradients across segments | Yes | No |
-| Built-in and DIY scenes | Yes | No |
-| Limits | 10,000 requests a day per key | None |
-| Animation | One step every 20 s by default, visible steps | Two steps a second, smooth |
+## Lights that do support LAN or segments
 
-With `auto`, a light that answers on the local network uses LAN for everything LAN can do and the cloud only for gradients and built-in scenes. Set `transport: cloud` or `transport: lan` in `scenes.yaml` to force one.
+The script still handles both, for other Govee models:
 
-### The request allowance
-
-Applying a static scene costs three cloud requests per light (power, colour, brightness); a gradient uses up to six for its colour bands instead of one. Animating over the cloud costs one request per light per step: three lights at the default 20-second step is 540 an hour. The script counts requests in `.govee_budget.json` and stops an animation once `daily_request_budget` (9,000 by default) is reached, so everyday control keeps working. If Govee answers "too many requests", the script waits and retries.
-
-## What has been tested
-
-The script was tested against a mock of Govee's cloud API and LAN protocol built from Govee's published API reference: discovery, every starter scene, gradients, built-in and DIY scene lookup, both animation modes, rate-limit handling, and the cloud/LAN fallback. It has not yet been run against real lamps. Three things to check on yours:
-
-- **Segments.** Whether the H6052 and H6073 accept per-segment colour is reported by `discover`, and other Govee models are known to report segments that do not respond. Run `test-segments` on any light that lists segments. If the count is wrong, add `segments: N` under that light in `scenes.yaml`; `segments: 0` turns gradients off for it.
-- **White range.** `wind_down` asks for 2200K. If a lamp's range starts higher, the script uses the lowest value it supports and says so.
-- **LAN.** Both models are on community lists of LAN-capable Govee lights, but neither is marked as tested there.
+- **LAN.** With `transport: auto`, a light that answers on the local network is driven there for power, colour, white and brightness, with no request limit and smooth fades. Turn on *LAN Control* in the light's settings in the Govee Home app.
+- **Segments.** A light whose segments respond takes `gradient`. Run `test-segments` first. If the API reports segments that do not respond, set `segments: 0` under that light, as this file does for all three lamps.
 
 ## Files the script creates
 
 | File | Contents |
 |---|---|
-| `.govee_devices.json` | What `discover` learned: segment counts, white range, scene names, LAN addresses. Safe to delete. |
+| `.govee_devices.json` | What Govee reported for each lamp, including its effect names. Safe to delete. |
 | `.govee_budget.json` | Today's cloud request count. Safe to delete. |
-| `.env` | Your API key. You create this one. Keep it out of any shared folder or repository. |
+| `.env` | The API key. You create this one. Never commit it. |
+
+## How it was tested
+
+Version 0.2.0 was run against a mock of Govee's cloud API and LAN protocol that mirrors what the real account returned: the three lamps' capability lists, their real scene names, empty DIY lists, and the account's app groups. All 16 scenes, discovery, effect listing, name warnings, snapshots, both animation modes, rate-limit handling and the cloud and LAN fallback pass there. On the real lamps, the first version was checked twice on 2026-11-29; the changes in 0.2.0 have not yet been run on them.

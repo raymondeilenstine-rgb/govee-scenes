@@ -1,6 +1,14 @@
 # Scenes for govee_scenes.py
 #
 # Hex colours must be quoted ("#FF8800"): an unquoted # starts a YAML comment.
+#
+# What these three lamps can do, from the hardware checks of 2026-11-29 (docs/):
+#   yes  one colour, white temperature and brightness per lamp
+#   yes  Govee's built-in scenes, started by name (`builtin <lamp>` lists them;
+#        the table lamps and the floor lamp have different lists)
+#   no   per-segment colour: the lamps accept the command and ignore it
+#   no   LAN control: the option is not offered for these lamps
+#   no   DIY scenes by name: Govee's API lists none for these lamps
 
 settings:
   # auto   use the local network for any light that answers there, cloud otherwise
@@ -21,21 +29,21 @@ settings:
 
 
 # ---------------------------------------------------------------------------
-# Lights. `discover --write` replaces the PASTE placeholders with real IDs.
+# Lights.
 # Optional per light:
 #   ip: 192.168.1.50   fixed address, if the LAN scan cannot find the light
 #   segments: 8        override the segment count the API reports (0 = none)
 # ---------------------------------------------------------------------------
 lights:
-  lamp_left:
+  lamp_left:            # table lamp, front left
     sku: H6052
     device: "24:85:86:0D:F5:DB:D2:B0"
-    segments: 0
-  lamp_right:
+    segments: 0         # reports 15, ignores segment commands
+  lamp_right:           # table lamp, front right
     sku: H6052
     device: "28:A1:0C:D7:0B:DD:94:C7"
     segments: 0
-  floor_lamp:
+  floor_lamp:           # floor lamp, back left
     sku: H6073
     device: "54:3A:CA:34:38:39:73:38"
     segments: 0
@@ -68,56 +76,62 @@ palette:
 # Each light in a scene takes one of:
 #   color: "#RRGGBB" | palette name | [r, g, b]
 #   kelvin: 2700                    white, by colour temperature
-#   gradient: [a, b, c]             blended along the light's segments; a light
-#                                   without segments shows the first colour
 #   scene: "Name"                   one of Govee's built-in scenes (see `builtin`)
-#   diy: "Name"                     one of your DIY scenes from the Govee app
+#   snapshot: "Name"                a snapshot saved in the Govee Home app
+#   diy: "Name"                     a DIY scene from the Govee Home app
+#   gradient: [a, b, c]             blended along a light's segments; a light
+#                                   without segments shows the first colour
 #   off: true
 # plus an optional brightness (1-100). A scene-level brightness is the default
 # for every light in it. `all:` stands for every light not named explicitly.
 # Lights a scene does not mention are left as they are.
+#
+# `list` warns about any scene, snapshot or DIY name Govee does not list for
+# that lamp.
 # ---------------------------------------------------------------------------
 scenes:
 
+  # --- Three colours, one per lamp ------------------------------------------
+
   sunset:
-    description: Amber and rose lamps, floor lamp fading ember to violet
+    description: Amber and rose table lamps against a violet floor lamp
     brightness: 55
     lights:
       lamp_left:  {color: amber}
       lamp_right: {color: rose}
-      floor_lamp: {gradient: [ember, rose, violet]}
+      floor_lamp: {color: violet}
 
   ocean:
-    description: Teal and cobalt lamps over an azure-to-seafoam floor lamp
+    description: Teal and cobalt table lamps against an azure floor lamp
     brightness: 50
     lights:
       lamp_left:  {color: teal}
       lamp_right: {color: cobalt}
-      floor_lamp: {gradient: [azure, teal, seafoam]}
+      floor_lamp: {color: azure}
 
   forest:
-    description: Deep green with one warm gold accent
+    description: Deep green and teal with one warm gold accent
     brightness: 45
     lights:
       lamp_left:  {color: forest}
       lamp_right: {color: gold, brightness: 30}
-      floor_lamp: {gradient: [forest, lime, teal]}
+      floor_lamp: {color: teal}
 
   nebula:
-    description: Violet and magenta lamps, floor lamp indigo to rose
+    description: Violet and magenta table lamps against an indigo floor lamp
     brightness: 45
     lights:
       lamp_left:  {color: violet}
       lamp_right: {color: magenta}
-      floor_lamp: {gradient: [indigo, violet, rose]}
+      floor_lamp: {color: indigo}
 
   neon:
-    description: High-contrast cyan and hot pink
+    description: High-contrast cyan, hot pink and violet
     brightness: 70
     lights:
       lamp_left:  {color: cyan}
       lamp_right: {color: "#FF00C8"}
-      floor_lamp: {gradient: [violet, cobalt, cyan]}
+      floor_lamp: {color: violet}
 
   embers:
     description: Very dim reds for late at night
@@ -127,7 +141,7 @@ scenes:
       floor_lamp: {color: amber, brightness: 10}
 
   reading:
-    description: Bright warm-white lamps, floor lamp as a low amber backdrop
+    description: Bright warm-white table lamps, floor lamp as a low amber backdrop
     lights:
       lamp_left:  {kelvin: 3000, brightness: 90}
       lamp_right: {kelvin: 3000, brightness: 90}
@@ -140,7 +154,55 @@ scenes:
       lamp_right: {kelvin: 2200, brightness: 25}
       floor_lamp: {color: ember, brightness: 12}
 
+  # --- Govee's own effects, mixed with plain colours ------------------------
+  # These are where several colours on one lamp come from. Names must exist in
+  # that lamp's own list: run `builtin floor_lamp` or `builtin lamp_left`.
+  # Fire, Aurora and Forest exist on both models.
+
+  fireside:
+    description: Govee's Fire effect on all three lamps
+    brightness: 40
+    lights:
+      all: {scene: "Fire"}
+
+  northern_lights:
+    description: Govee's Aurora effect on all three lamps
+    brightness: 45
+    lights:
+      all: {scene: "Aurora"}
+
+  woodland:
+    description: Govee's Forest effect on the floor lamp, table lamps in still green and gold
+    brightness: 40
+    lights:
+      floor_lamp: {scene: "Forest"}
+      lamp_left:  {color: forest}
+      lamp_right: {color: gold, brightness: 25}
+
+  seaside:
+    description: Govee's Ocean effect on the table lamps, floor lamp in still azure
+    brightness: 45
+    lights:
+      lamp_left:  {scene: "Ocean"}
+      lamp_right: {scene: "Ocean"}
+      floor_lamp: {color: azure, brightness: 30}
+
+  stargazing:
+    description: Govee's Universe effect on the floor lamp, table lamps in dim indigo
+    lights:
+      floor_lamp: {scene: "Universe", brightness: 40}
+      lamp_left:  {color: indigo, brightness: 15}
+      lamp_right: {color: indigo, brightness: 15}
+
+  # A snapshot saves a lamp's exact look, including colours you set section by
+  # section in the app. If `builtin floor_lamp` lists yours, use it like this:
+  #
+  # my_look:
+  #   lights:
+  #     floor_lamp: {snapshot: "My Look"}
+
   # --- Animated scenes: these keep running until Ctrl+C or --minutes --------
+  # The script sends each lamp a new colour every 20 seconds over the cloud.
   #
   # animate:
   #   mode: cycle      every light glides round the palette
@@ -170,22 +232,12 @@ scenes:
       fade: 6
 
   tide:
-    description: Floor lamp holds an ocean gradient while the lamps drift in step
+    description: Floor lamp holds azure while the table lamps drift in step
     brightness: 50
     lights:
-      floor_lamp: {gradient: [azure, teal, seafoam]}
+      floor_lamp: {color: azure}
     animate:
       mode: cycle
       palette: [teal, azure, cobalt]
       period: 480
       phase: sync
-
-  # Mixing in Govee's own effects. Run `builtin floor_lamp` to see the names
-  # your lamp offers, then uncomment and adjust:
-  #
-  # movie_night:
-  #   description: Floor lamp runs a built-in effect, lamps stay dim and still
-  #   lights:
-  #     floor_lamp: {scene: "Aurora", brightness: 40}
-  #     lamp_left:  {color: indigo, brightness: 15}
-  #     lamp_right: {color: indigo, brightness: 15}

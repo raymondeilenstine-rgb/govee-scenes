@@ -9,7 +9,7 @@ govee_scenes.py - custom scenes for Govee lights, defined in YAML.
     python govee_scenes.py off                      turn every configured light off
     python govee_scenes.py identify lamp_left       blink one light
     python govee_scenes.py test-segments floor_lamp check per-segment control
-    python govee_scenes.py builtin floor_lamp       list Govee's own scenes for a light
+    python govee_scenes.py builtin floor_lamp       list the effects stored on a light
     python govee_scenes.py status                   transports and request budget
 
 Add --dry-run to any command to print what would be sent without sending it.
@@ -51,6 +51,8 @@ try:
 except ImportError:  # pragma: no cover
     sys.exit("PyYAML is required:  pip install pyyaml")
 
+__version__ = "0.2.0"
+
 RGB = Tuple[int, int, int]
 
 # --------------------------------------------------------------------------
@@ -73,6 +75,14 @@ CAP_COLOR = "devices.capabilities.color_setting"
 CAP_SEGMENT = "devices.capabilities.segment_color_setting"
 
 GOVEE_DAILY_CAP = 10_000  # requests per API key per 24 hours
+
+# Effects stored on the lamp itself, started by name.
+# scenes.yaml key -> (cache key, wording)
+EFFECT_KINDS: Dict[str, Tuple[str, str]] = {
+    "scene": ("scenes", "built-in scene"),
+    "diy": ("diy", "DIY scene"),
+    "snapshot": ("snapshots", "snapshot"),
+}
 
 CACHE_FILE = ".govee_devices.json"
 BUDGET_FILE = ".govee_budget.json"
@@ -195,6 +205,7 @@ class Spec:
     gradient: Optional[List[RGB]] = None
     scene: Optional[str] = None    # one of Govee's built-in scenes, by name
     diy: Optional[str] = None      # one of your DIY scenes from the app, by name
+    snapshot: Optional[str] = None # one of your snapshots from the app, by name
     brightness: Optional[int] = None
 
     def describe(self) -> str:
@@ -204,6 +215,8 @@ class Spec:
             what = f'Govee scene "{self.scene}"'
         elif self.diy:
             what = f'DIY scene "{self.diy}"'
+        elif self.snapshot:
+            what = f'snapshot "{self.snapshot}"'
         elif self.gradient:
             what = "gradient " + " > ".join(hexstr(c) for c in self.gradient)
         elif self.kelvin:
@@ -281,7 +294,7 @@ def _number(value: Any, where: str, low: float) -> float:
     return float(value)
 
 
-SPEC_MODES = ("off", "color", "kelvin", "gradient", "scene", "diy")
+SPEC_MODES = ("off", "color", "kelvin", "gradient", "scene", "diy", "snapshot")
 
 
 def _parse_spec(raw: Any, palette: Dict[str, RGB], default_brightness: Optional[int], where: str) -> Spec:
@@ -315,9 +328,9 @@ def _parse_spec(raw: Any, palette: Dict[str, RGB], default_brightness: Optional[
         if not isinstance(value, list) or len(value) < 2:
             raise ConfigError(f"{where}: gradient needs a list of at least two colours.")
         spec.gradient = [parse_color(c, palette, f"{where} gradient") for c in value]
-    else:  # scene | diy
+    else:  # scene | diy | snapshot
         if not isinstance(value, str) or not value.strip():
-            raise ConfigError(f"{where}: {mode} needs the scene's name as shown in the Govee app.")
+            raise ConfigError(f"{where}: {mode} needs the name as shown in the Govee app.")
         setattr(spec, mode, value.strip())
     return spec
 
@@ -646,6 +659,13 @@ class Cloud:
     def devices(self) -> List[dict]:
         return self._request("GET", "/user/devices").get("data") or []
 
+    def device_entry(self, device: str) -> Optional[dict]:
+        """One device's entry from the account's device list, or None."""
+        for dev in self.devices():
+            if str(dev.get("device") or "").upper() == device.upper():
+                return dev
+        return None
+
     def control(self, sku: str, device: str, cap_type: str, instance: str, value: Any) -> dict:
         last = self._last.get(device)
         if last is not None:
@@ -762,7 +782,7 @@ class Lan:
 
 def summarize_capabilities(capabilities: List[dict]) -> Dict[str, Any]:
     """Boil a device's capability list down to what the scene engine uses."""
-    out: Dict[str, Any] = {"segments": 0, "kelvin": None, "instances": [], "scenes": {}}
+    out: Dict[str, Any] = {"segments": 0, "kelvin": None, "instances": [], "scenes": {}, "snapshots": {}}
     for cap in capabilities or []:
         instance = cap.get("instance", "")
         params = cap.get("parameters") or {}
@@ -778,6 +798,8 @@ def summarize_capabilities(capabilities: List[dict]) -> Dict[str, Any]:
                 out["kelvin"] = [int(bounds["min"]), int(bounds["max"])]
         elif instance == "lightScene":
             out["scenes"].update(scene_table([cap]))
+        elif instance == "snapshot":
+            out["snapshots"].update(scene_table([cap]))
     return out
 
 
@@ -949,9 +971,12 @@ class Rig:
     def gradient(self, light: Light, stops: List[RGB]) -> None:
         """Spread colours along the light's segments. Segments are cloud-only."""
         if light.segments < 2 or self.cfg.settings.transport == "lan":
-            why = ("transport is lan, which cannot address segments"
-                   if self.cfg.settings.transport == "lan" and light.segments >= 2
-                   else "no per-segment control is known for it")
+            if self.cfg.settings.transport == "lan" and light.segments >= 2:
+                why = "transport is lan, which cannot address segments"
+            elif light.segments_pinned:
+                why = "segments are switched off for it in scenes.yaml"
+            else:
+                why = "no per-segment control is known for it"
             self.note(f"{light.alias}: {why}, so the gradient becomes its first colour")
             self.color(light, stops[0])
             return
@@ -961,34 +986,50 @@ class Rig:
             last = (band + 1) * light.segments // bands
             self.segment(light, list(range(first, last)), sample(stops, band / (bands - 1), wrap=False))
 
-    def named_scene(self, light: Light, name: str, diy: bool) -> None:
-        text = f'{"DIY" if diy else "Govee"} scene "{name}"'
+    def named_scene(self, light: Light, name: str, kind: str) -> None:
+        """Start an effect stored on the lamp. kind is scene, diy or snapshot."""
+        key, label = EFFECT_KINDS[kind]
+        text = f'{label} "{name}"'
         if self.dry_run:
             self._say(light, text, "cloud")
             return
         self._check(light)
-        stale = bool(self.cache.device(light.device).get("diy_fetched" if diy else "scenes_fetched"))
-        table = self.scene_names(light, diy)
+        stale = bool(self.cache.device(light.device).get(f"{key}_fetched"))
+        table = self.effect_names(light, kind)
         entry = table.get(name.lower())
-        if entry is None and stale:   # the cached list may predate a scene added in the app
-            table = self.scene_names(light, diy, refresh=True)
+        if entry is None and stale:   # the cached list may predate one added in the app
+            table = self.effect_names(light, kind, refresh=True)
             entry = table.get(name.lower())
         if entry is None:
-            close = difflib.get_close_matches(name.lower(), list(table), n=3)
-            hint = " Close matches: " + ", ".join(table[c]["name"] for c in close) + "." if close else ""
-            raise GoveeError(f'{light.alias} has no {"DIY" if diy else "built-in"} scene called "{name}".{hint} '
+            close = difflib.get_close_matches(name.lower(), list(table), n=3, cutoff=0.75)
+            if close:
+                hint = " Did you mean " + " or ".join(table[c]["name"] for c in close) + "?"
+            elif not table:
+                hint = f" Govee's API lists no {label}s for this lamp."
+            else:
+                hint = ""
+            raise GoveeError(f'{light.alias} has no {label} called "{name}".{hint} '
                              f"Run `builtin {light.alias}` for the full list.")
         self.cloud.control(light.sku, light.device, entry["type"], entry["instance"], entry["value"])
         self._say(light, text, "cloud")
 
-    def scene_names(self, light: Light, diy: bool, refresh: bool = False) -> Dict[str, dict]:
+    def fetch_effects(self, light: Light, kind: str) -> List[dict]:
+        """The raw capability entries Govee returns for one kind of effect."""
+        if kind == "snapshot":   # snapshots are listed with the device itself
+            entry = self.cloud.device_entry(light.device) or {}
+            return [c for c in entry.get("capabilities") or [] if c.get("instance") == "snapshot"]
+        return self.cloud.scene_options(light.sku, light.device, diy=(kind == "diy"))
+
+    def effect_names(self, light: Light, kind: str, refresh: bool = False) -> Dict[str, dict]:
+        """name (lower case) -> what to send, for one kind of effect on one lamp."""
+        key, _label = EFFECT_KINDS[kind]
         with self._lock:
             info = self.cache.device(light.device)
-        key = "diy" if diy else "scenes"
         fetched_flag = f"{key}_fetched"
         if refresh or not info.get(fetched_flag):
-            table = dict(info.get(key) or {}) if not diy else {}
-            table.update(scene_table(self.cloud.scene_options(light.sku, light.device, diy)))
+            # Built-in scenes: keep any the device list already named.
+            table = dict(info.get(key) or {}) if kind == "scene" else {}
+            table.update(scene_table(self.fetch_effects(light, kind)))
             info[key] = table
             info[fetched_flag] = True
             self.cache.save()
@@ -1000,9 +1041,11 @@ class Rig:
             return
         self.power(light, True)
         if spec.scene:
-            self.named_scene(light, spec.scene, diy=False)
+            self.named_scene(light, spec.scene, "scene")
         elif spec.diy:
-            self.named_scene(light, spec.diy, diy=True)
+            self.named_scene(light, spec.diy, "diy")
+        elif spec.snapshot:
+            self.named_scene(light, spec.snapshot, "snapshot")
         elif spec.gradient:
             self.gradient(light, spec.gradient)
         elif spec.kelvin:
@@ -1204,12 +1247,48 @@ def cmd_apply(args: argparse.Namespace) -> None:
         rig.lan.close()
 
 
+def effect_warnings(cfg: Config, cache: Cache) -> Tuple[List[str], List[str]]:
+    """Compare scene, DIY and snapshot names with the lists `builtin` last saved.
+
+    No network. Returns (warnings, lamps whose lists were never fetched)."""
+    warnings: List[str] = []
+    unchecked: List[str] = []
+    for scene in cfg.scenes.values():
+        for alias, spec in scene.lights.items():
+            for kind, (key, label) in EFFECT_KINDS.items():
+                name = getattr(spec, kind)
+                if not name:
+                    continue
+                info = cache.data["devices"].get(cfg.lights[alias].device.upper()) or {}
+                if not info.get(f"{key}_fetched"):
+                    if alias not in unchecked:
+                        unchecked.append(alias)
+                    continue
+                table = info.get(key) or {}
+                if name.lower() in table:
+                    continue
+                close = difflib.get_close_matches(name.lower(), list(table), n=2, cutoff=0.75)
+                hint = " Did you mean " + " or ".join(table[c]["name"] for c in close) + "?" if close else ""
+                elsewhere = [a for a, other in cfg.lights.items() if a != alias and name.lower() in (
+                    (cache.data["devices"].get(other.device.upper()) or {}).get(key) or {})]
+                if elsewhere:
+                    hint += f" ({', '.join(elsewhere)} has it; the two models have different lists.)"
+                warnings.append(f'scene {scene.name}, {alias}: Govee lists no {label} called "{name}" '
+                                f"for this lamp.{hint}")
+    return warnings, unchecked
+
+
 def cmd_list(args: argparse.Namespace) -> None:
     cfg = load_config(find_config(args.config))
     width = max(len(n) for n in cfg.scenes) if cfg.scenes else 0
     print(f"{len(cfg.scenes)} scene(s) in {cfg.path.name}:\n")
     for scene in cfg.scenes.values():
-        kind = f"animated ({scene.animate.mode})" if scene.animate else "static"
+        if scene.animate:
+            kind = f"animated ({scene.animate.mode})"
+        elif any(spec.scene or spec.diy or spec.snapshot for spec in scene.lights.values()):
+            kind = "Govee effects"
+        else:
+            kind = "colours"
         print(f"  {scene.name:<{width}}  {kind:<18} {scene.description}")
     if args.verbose:
         for scene in cfg.scenes.values():
@@ -1219,6 +1298,14 @@ def cmd_list(args: argparse.Namespace) -> None:
             if scene.animate:
                 print(f"  animate      {scene.animate.mode} through "
                       f"{' '.join(hexstr(c) for c in scene.animate.palette)}")
+    warnings, unchecked = effect_warnings(cfg, Cache(cfg.folder / CACHE_FILE))
+    if warnings:
+        print("\nNames that will not work:")
+        for line in warnings:
+            print(f"  {line}")
+    if unchecked:
+        print(f"\nEffect names not checked for: {', '.join(unchecked)}. "
+              f"Run `builtin <light>` once for each to enable the check.")
 
 
 def cmd_off(args: argparse.Namespace) -> None:
@@ -1273,12 +1360,18 @@ def cmd_builtin(args: argparse.Namespace) -> None:
         print("builtin reads from Govee's cloud API; nothing to show in a dry run.")
         return
     rig._check(light)
-    for diy, title, key in ((False, "Built-in scenes", "scene"), (True, "Your DIY scenes", "diy")):
-        table = rig.scene_names(light, diy, refresh=True)
-        print(f'\n{title} for {light.alias} ({len(table)}) - use as {{{key}: "Name"}}:')
+    for kind, title in (("scene", "Built-in scenes"), ("diy", "DIY scenes"), ("snapshot", "Snapshots")):
+        if args.raw:
+            print(f"\n{title} for {light.alias}, exactly as Govee's API returned them:")
+            print(json.dumps(rig.fetch_effects(light, kind), indent=2))
+            continue
+        table = rig.effect_names(light, kind, refresh=True)
+        print(f'\n{title} for {light.alias} ({len(table)}) - use as {{{kind}: "Name"}}:')
         names = sorted(entry["name"] for entry in table.values())
+        if not names:
+            print("  (Govee's API lists none for this lamp)")
         for i in range(0, len(names), 4):
-            print("  " + "".join(f"{n:<22}" for n in names[i:i + 4]))
+            print("  " + "".join(f"{n:<26}" for n in names[i:i + 4]))
 
 
 def cmd_status(args: argparse.Namespace) -> None:
@@ -1295,7 +1388,10 @@ def cmd_status(args: argparse.Namespace) -> None:
           f"transport: {cfg.settings.transport}")
     for light in lights:
         via = f"LAN at {light.ip}" if light.lan else "cloud"
-        seg = f"{light.segments} segments" if light.segments else "no segments known"
+        if light.segments:
+            seg = f"{light.segments} segments"
+        else:
+            seg = "segments off" if light.segments_pinned else "no segments known"
         ident = "PLACEHOLDER ID" if light.placeholder else light.device
         seen = "" if cache.known(light.device) or light.placeholder else "  (not in discover cache)"
         print(f"  {light.alias:<12} {light.sku:<6} {ident:<26} {seg:<20} {via}{seen}")
@@ -1337,14 +1433,16 @@ def cmd_discover(args: argparse.Namespace) -> None:
             device_id = str(dev.get("device") or "").upper()
             if not device_id:
                 continue
-            if dev.get("type") and dev["type"] != "devices.types.light":
+            if dev.get("type") != "devices.types.light":
+                # Other device kinds, and Govee Home app groups (which carry no type).
                 skipped.append(str(dev.get("deviceName") or dev.get("sku") or device_id))
                 continue
             summary = summarize_capabilities(dev.get("capabilities") or [])
             info = cache.device(device_id)
             info.update({"sku": dev.get("sku", ""), "name": dev.get("deviceName", ""),
                          "type": dev.get("type", ""), "segments": summary["segments"],
-                         "kelvin": summary["kelvin"], "instances": summary["instances"]})
+                         "kelvin": summary["kelvin"], "instances": summary["instances"],
+                         "snapshots": summary["snapshots"], "snapshots_fetched": True})
             merged = dict(info.get("scenes") or {})
             merged.update(summary["scenes"])
             info["scenes"] = merged
@@ -1388,10 +1486,11 @@ def cmd_discover(args: argparse.Namespace) -> None:
         seg = f"{info['segments']} segments" if info.get("segments") else "no segments"
         net = f"LAN {info['ip']}" if info.get("ip") else "LAN Control off"
         print(f"  {name:<28} {sku:<6} {device_id:<24} {seg:<12} {net}{mark}")
-        block += [f"  {alias}:", f"    sku: {sku}", f'    device: "{device_id}"']
+        if device_id not in configured:
+            block += [f"  {alias}:", f"    sku: {sku}", f'    device: "{device_id}"']
 
     if skipped:
-        print(f"\n  (not lights, ignored: {', '.join(skipped)})")
+        print(f"\n  (ignored, not lights - app groups and other devices: {', '.join(skipped)})")
 
     if args.write and fills:
         text = path.read_text(encoding="utf-8")
@@ -1408,6 +1507,9 @@ def cmd_discover(args: argparse.Namespace) -> None:
     elif args.write:
         print("\nNothing to write: no placeholder lights in the config match a discovered device.")
 
+    if len(block) == 1:
+        print(f"\nEvery light found is already in {path.name}. Details saved to {CACHE_FILE}.")
+        return
     if not (args.write and fills):
         print(f"\nPaste-ready block for {path.name} (or rerun with --write to fill placeholders in):\n")
         print("\n".join(block))
@@ -1426,6 +1528,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(prog="govee_scenes", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--version", action="version", version=f"govee_scenes {__version__}")
     sub = parser.add_subparsers(dest="command", required=True, metavar="command")
 
     p = sub.add_parser("discover", parents=[common], help="find lights and print their IDs")
@@ -1455,8 +1558,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("light")
     p.set_defaults(run=cmd_test_segments)
 
-    p = sub.add_parser("builtin", parents=[common], help="list Govee's built-in and your DIY scenes for a light")
+    p = sub.add_parser("builtin", parents=[common],
+                       help="list the built-in scenes, DIY scenes and snapshots Govee reports for a light")
     p.add_argument("light")
+    p.add_argument("--raw", action="store_true",
+                   help="print Govee's reply as JSON, to tell an empty list from a misread one")
     p.set_defaults(run=cmd_builtin)
 
     p = sub.add_parser("status", parents=[common], help="show lights, transports and request budget")
@@ -1477,6 +1583,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     except KeyboardInterrupt:
         print("\nStopped.")
         return 130
+    except BrokenPipeError:   # output was piped to something that stopped reading
+        try:
+            sys.stdout.close()
+        except OSError:
+            pass
+        return 0
     return 0
 
 
