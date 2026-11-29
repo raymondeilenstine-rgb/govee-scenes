@@ -6,9 +6,13 @@
 #   yes  one colour, white temperature and brightness per lamp
 #   yes  Govee's built-in scenes, started by name (`builtin <lamp>` lists them;
 #        the table lamps and the floor lamp have different lists)
+#   yes  your own DIY scenes from the Govee Home app, started by name, once
+#        `builtin <lamp>` lists them
 #   no   per-segment colour: the lamps accept the command and ignore it
 #   no   LAN control: the option is not offered for these lamps
-#   no   DIY scenes by name: Govee's API lists none for these lamps
+#
+# Try any effect on one lamp without editing this file:
+#   py govee_scenes.py preview floor_lamp Fire
 
 settings:
   # auto   use the local network for any light that answers there, cloud otherwise
@@ -77,8 +81,8 @@ palette:
 #   color: "#RRGGBB" | palette name | [r, g, b]
 #   kelvin: 2700                    white, by colour temperature
 #   scene: "Name"                   one of Govee's built-in scenes (see `builtin`)
+#   diy: "Name"                     a DIY scene you made in the Govee Home app
 #   snapshot: "Name"                a snapshot saved in the Govee Home app
-#   diy: "Name"                     a DIY scene from the Govee Home app
 #   gradient: [a, b, c]             blended along a light's segments; a light
 #                                   without segments shows the first colour
 #   off: true
@@ -154,9 +158,10 @@ scenes:
       lamp_right: {kelvin: 2200, brightness: 25}
       floor_lamp: {color: ember, brightness: 12}
 
-  # --- Govee's own effects, mixed with plain colours ------------------------
-  # These are where several colours on one lamp come from. Names must exist in
-  # that lamp's own list: run `builtin floor_lamp` or `builtin lamp_left`.
+  # --- Effects stored on the lamps, mixed with plain colours ----------------
+  # These are where several colours on one lamp come from: Govee's built-in
+  # scenes, and DIY scenes you design in the Govee Home app. Names must exist
+  # in that lamp's own list: run `builtin floor_lamp` or `builtin lamp_left`.
   # Fire, Aurora and Forest exist on both models.
 
   fireside:
@@ -188,11 +193,18 @@ scenes:
       floor_lamp: {color: azure, brightness: 30}
 
   stargazing:
-    description: Govee's Universe effect on the floor lamp, table lamps in dim indigo
+    description: Govee's Star effect on the floor lamp, table lamps in dim indigo
     lights:
-      floor_lamp: {scene: "Universe", brightness: 40}
+      # "Universe" turned out to be a still indigo on this lamp. "Star" is a
+      # guess at one that moves: try others with `preview floor_lamp <name>`.
+      floor_lamp: {scene: "Star", brightness: 40}
       lamp_left:  {color: indigo, brightness: 15}
       lamp_right: {color: indigo, brightness: 15}
+
+  new_effect:
+    description: Your DIY scene "New effect" on all three lamps
+    lights:
+      all: {diy: "New effect"}
 
   # A snapshot saves a lamp's exact look, including colours you set section by
   # section in the app. If `builtin floor_lamp` lists yours, use it like this:

@@ -10,6 +10,7 @@ govee_scenes.py - custom scenes for Govee lights, defined in YAML.
     python govee_scenes.py identify lamp_left       blink one light
     python govee_scenes.py test-segments floor_lamp check per-segment control
     python govee_scenes.py builtin floor_lamp       list the effects stored on a light
+    python govee_scenes.py preview floor_lamp Fire  try one effect on one light
     python govee_scenes.py status                   transports and request budget
 
 Add --dry-run to any command to print what would be sent without sending it.
@@ -51,7 +52,7 @@ try:
 except ImportError:  # pragma: no cover
     sys.exit("PyYAML is required:  pip install pyyaml")
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 RGB = Tuple[int, int, int]
 
@@ -1011,7 +1012,7 @@ class Rig:
             raise GoveeError(f'{light.alias} has no {label} called "{name}".{hint} '
                              f"Run `builtin {light.alias}` for the full list.")
         self.cloud.control(light.sku, light.device, entry["type"], entry["instance"], entry["value"])
-        self._say(light, text, "cloud")
+        self._say(light, f'{label} "{entry["name"]}"', "cloud")
 
     def fetch_effects(self, light: Light, kind: str) -> List[dict]:
         """The raw capability entries Govee returns for one kind of effect."""
@@ -1286,7 +1287,7 @@ def cmd_list(args: argparse.Namespace) -> None:
         if scene.animate:
             kind = f"animated ({scene.animate.mode})"
         elif any(spec.scene or spec.diy or spec.snapshot for spec in scene.lights.values()):
-            kind = "Govee effects"
+            kind = "lamp effects"
         else:
             kind = "colours"
         print(f"  {scene.name:<{width}}  {kind:<18} {scene.description}")
@@ -1372,6 +1373,38 @@ def cmd_builtin(args: argparse.Namespace) -> None:
             print("  (Govee's API lists none for this lamp)")
         for i in range(0, len(names), 4):
             print("  " + "".join(f"{n:<26}" for n in names[i:i + 4]))
+
+
+def cmd_preview(args: argparse.Namespace) -> None:
+    """Start one named effect on one light, leaving the other lights alone."""
+    cfg, _cache, rig = _setup(args)
+    light = cfg.light(args.light)
+    name = " ".join(args.name).strip()
+    kinds = [args.kind] if args.kind else list(EFFECT_KINDS)
+    if args.brightness is not None and not 1 <= args.brightness <= 100:
+        raise ConfigError("--brightness must be from 1 to 100.")
+    try:
+        rig.resolve([light])
+        if rig.dry_run:
+            kind = kinds[0]
+        else:
+            rig._check(light)
+            kind = next((k for k in kinds if name.lower() in rig.effect_names(light, k)), None)
+            if kind is None:   # the saved lists may predate an effect added in the app
+                kind = next((k for k in kinds if name.lower() in rig.effect_names(light, k, refresh=True)), None)
+            if kind is None:
+                known = {key: entry["name"] for k in kinds for key, entry in rig.effect_names(light, k).items()}
+                close = difflib.get_close_matches(name.lower(), list(known), n=3, cutoff=0.75)
+                hint = " Did you mean " + " or ".join(known[c] for c in close) + "?" if close else ""
+                raise GoveeError(f'{light.alias} has no effect called "{name}".{hint} '
+                                 f"Run `builtin {light.alias}` for the full list.")
+        print(f"Preview on {light.alias} (other lights are left as they are)")
+        rig.power(light, True)
+        rig.named_scene(light, name, kind)
+        if args.brightness is not None:
+            rig.brightness(light, args.brightness)
+    finally:
+        rig.lan.close()
 
 
 def cmd_status(args: argparse.Namespace) -> None:
@@ -1564,6 +1597,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--raw", action="store_true",
                    help="print Govee's reply as JSON, to tell an empty list from a misread one")
     p.set_defaults(run=cmd_builtin)
+
+    p = sub.add_parser("preview", parents=[common],
+                       help="start one built-in scene, DIY scene or snapshot on one light, by name")
+    p.add_argument("light")
+    p.add_argument("name", nargs="+", help="the effect's name; quotes are optional")
+    p.add_argument("--kind", choices=list(EFFECT_KINDS),
+                   help="look only among built-in scenes, DIY scenes or snapshots")
+    p.add_argument("--brightness", type=int, metavar="1-100")
+    p.set_defaults(run=cmd_preview)
 
     p = sub.add_parser("status", parents=[common], help="show lights, transports and request budget")
     p.set_defaults(run=cmd_status)
