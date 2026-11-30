@@ -58,7 +58,7 @@ except ImportError:  # pragma: no cover
              "This tool runs in its own environment, .venv. Set it up with the two commands\n"
              "under Setup in README.md, then use scenes.bat or start-board.bat.")
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 RGB = Tuple[int, int, int]
 
@@ -1150,7 +1150,10 @@ def run_animation(rig: Rig, scene: Scene, targets: List[Light], minutes: Optiona
         hours = left / cloud_per_hour if cloud_per_hour else 0
         print(f"  {', '.join(over_cloud)} animate over the cloud API: about {cloud_per_hour:.0f} requests an "
               f"hour, so today's remaining budget ({max(left, 0)}) lasts roughly {hours:.1f} hours.")
-        print("  Switch on LAN Control for those lights in the Govee Home app for smooth, unlimited fades.")
+        if settings.transport == "cloud":
+            print("  Over the cloud each light steps to its next colour. It does not fade.")
+        else:
+            print("  Switch on LAN Control for those lights in the Govee Home app for smooth, unlimited fades.")
     if minutes:
         limit = f"for {minutes:g} minute(s)"
     else:

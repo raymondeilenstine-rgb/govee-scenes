@@ -370,6 +370,17 @@ class BoardServer(ThreadingHTTPServer):
         if self.socket.getsockname()[0] != BIND:   # belt and braces
             raise RuntimeError(f"refusing to listen on {self.socket.getsockname()[0]}")
 
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """Say nothing when a browser simply goes away; show anything else in full.
+
+        A phone that sleeps, or a tab that closes, drops its connection, and on
+        Windows that arrives here as a connection reset. It is not a fault."""
+        error = sys.exc_info()[1]
+        if isinstance(error, (ConnectionError, TimeoutError)):
+            return
+        say("a request failed in a way the board did not expect:")
+        super().handle_error(request, client_address)
+
 
 class Handler(BaseHTTPRequestHandler):
     server: BoardServer

@@ -4,7 +4,7 @@ Define lighting scenes for Govee lights in a YAML file and apply them from the c
 
 | File | Purpose |
 |---|---|
-| `govee_scenes.py` | The scene engine (version 0.3.0). One file, needs Python 3.9+ and PyYAML. |
+| `govee_scenes.py` | The scene engine (version 0.3.1). One file, needs Python 3.9+ and PyYAML. |
 | `scenes.yaml` | The lights, a colour palette and 17 scenes. This is the file you edit. |
 | `scene_board.py`, `board/` | The scene board: the same scenes as a page of tiles. No extra dependency. |
 | `start-board.bat` | Double-click to start the scene board on Windows. |
@@ -105,7 +105,21 @@ Things to know:
 - **The request allowance still applies.** The page shows what is left today. When it is spent, scenes are refused and Lights off still works.
 - `.venv\Scripts\python scene_board.py --check` loads everything, says what would be served and which Python it is running on, and exits without listening.
 
-**From a phone.** The plan is Tailscale Serve, which forwards the tailnet to the board's local port, so the board itself never listens beyond this computer. That step has not been done yet.
+### From a phone
+
+Tailscale Serve carries the page from your tailnet to the board's local port, so the board itself never listens beyond this computer. The phone needs Tailscale switched on.
+
+1. **Turn Serve on, once,** in a PowerShell window on this computer:
+   ```
+   tailscale serve --bg 8377
+   ```
+   It prints the page's address, which is `https://`, then this computer's Tailscale name. Serve needs HTTPS certificates switched on for the tailnet and gives a link if they are not. Switching them on publishes this computer's name in a public certificate ledger. The name is all anyone can read there, and reaching the computer still takes your tailnet.
+2. **Tell the board its name.** Put the name, without `https://`, under `board: hosts:` in `scenes.yaml`, then restart the board. The board refuses any name it has not been given, and prints each one it refuses.
+3. **Open the address on the phone.** In Chrome's menu, *Add to Home screen* makes it an icon.
+
+`tailscale serve status` shows what is being served, and `tailscale serve reset` turns it off. Serve stays on across restarts until then. Never use `tailscale funnel` here: Funnel would put the board on the public internet.
+
+The board still has to be running on this computer, and the computer awake, for the phone to reach it.
 
 ## Writing scenes
 
@@ -163,7 +177,7 @@ Add an `animate` block. The lights it drives are every light not given a fixed l
       hold: 45                    # seconds each colour stays
 ```
 
-On these lamps an animated scene sends each lamp a new colour every 20 seconds over the cloud, and keeps running in the terminal until it is stopped. For continuous motion with nothing left running, use one of Govee's built-in scenes instead.
+On these lamps an animated scene sends each lamp a new colour every 20 seconds over the cloud, and the lamp steps to it without fading. The scene keeps running, in the terminal or on the board, until it is stopped or its time is up. For smooth, continuous motion with nothing left running, use one of Govee's built-in scenes instead.
 
 ## The cloud request allowance
 
@@ -190,4 +204,6 @@ Each version is run against a mock of Govee's cloud API and LAN protocol that mi
 
 On the real lamps, five checks ran on 2026-11-29: the first version twice, 0.2.0 twice and 0.2.1 once. Everything the command line does has been run on them except snapshots, LAN control and gradients, which these lamps do not offer. Those five checks were run from Claude Code sessions in which `py` picked another project's Python environment (3.12.10 with PyYAML 6.0.3). The sixth check found that when the board would not start from a double-click, and the tool has had its own environment since.
 
-Version 0.3.0 and the scene board were run against the same mock on 2026-11-29: 128 checks covering each address the board answers, who may ask (the Host and Origin checks and the header a change must carry), still scenes, lamp effects, animated scenes started, replaced and stopped, Govee's refusals, the request budget, where the board listens, which Python it runs on, and the command line behaving as 0.2.1 did. The two `.bat` files cannot be run on the test machine and were first run in check 6. The page was also driven in Chrome at phone size: tiles, Stop, Lights off, a refusal from Govee, and a change attempted from another origin. **Neither has been run on the real lamps yet.**
+Version 0.3.0 and the scene board were run against the same mock on 2026-11-29: 128 checks covering each address the board answers, who may ask (the Host and Origin checks and the header a change must carry), still scenes, lamp effects, animated scenes started, replaced and stopped, Govee's refusals, the request budget, where the board listens, which Python it runs on, and the command line behaving as 0.2.1 did. The two `.bat` files cannot be run on the test machine and were first run in check 6. The page was also driven in Chrome at phone size: tiles, Stop, Lights off, a refusal from Govee, and a change attempted from another origin. Hardware check 6 then ran the board at the desktop on the real lamps, on its second attempt: every tile tapped, Stop, Lights off, a second board refused, and the page noticing the board had closed.
+
+Version 0.3.1 was run against the mock the same day, with checks added for a dropped connection and for the animation's wording. Reaching the board from a phone through Tailscale Serve is hardware check 7; its report in `docs/` says what happened.
