@@ -45,7 +45,7 @@ settings:
 # ---------------------------------------------------------------------------
 board:
   port: 8377
-  hosts: []
+  hosts: ["desktop-lg4fdn2.tailc45974.ts.net"]
 
 
 # ---------------------------------------------------------------------------
@@ -231,9 +231,10 @@ scenes:
 
   # --- Animated scenes: these keep running until Ctrl+C or --minutes --------
   # The script sends each lamp a new colour every 20 seconds over the cloud.
+  # The lamp steps to it; it does not fade (hardware check 6).
   #
   # animate:
-  #   mode: cycle      every light glides round the palette
+  #   mode: cycle      every light moves round the palette, one step at a time
   #     period: 600    seconds for one full trip
   #     phase: spread  lights evenly offset (default) | sync | {lamp_left: 0.25}
   #     interval: 20   seconds between cloud updates (default from settings)
@@ -243,7 +244,7 @@ scenes:
   #   targets: [...]   lights to animate (default: all not given a fixed look)
 
   aurora:
-    description: All three lights drift slowly through greens, blues and violet
+    description: All three lights step through greens, blues and violet, a new shade every 20 seconds
     brightness: 45
     animate:
       mode: cycle
@@ -251,7 +252,7 @@ scenes:
       period: 600
 
   campfire:
-    description: Warm colours trading places between the lights
+    description: Warm colours trading places between the lights every 45 seconds
     brightness: 35
     animate:
       mode: shuffle
@@ -260,7 +261,7 @@ scenes:
       fade: 6
 
   tide:
-    description: Floor lamp holds azure while the table lamps drift in step
+    description: Floor lamp holds azure while the table lamps step through blues together
     brightness: 50
     lights:
       floor_lamp: {color: azure}
