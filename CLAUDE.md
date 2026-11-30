@@ -52,25 +52,47 @@ work around it.
 
 ## 4. The scene board
 
-- A scene board, web page, server or background service for this tool is on
-  hold. Do not build one.
-- The hold is reconsidered when `docs/wants.md` holds a want that the Govee
-  app's Tap-to-Run does not meet. Raymond decides whether it lifts.
-- If a board is ever built, four things must hold:
-  1. It lives and runs in this repository.
-  2. It listens on the tailnet and localhost only: never `0.0.0.0`, and never
-     the home network's address.
-  3. It reads and holds nothing of the agent system's.
-  4. Nothing of the agent system calls it.
+`scene_board.py` serves the scenes as a page of tiles. Raymond lifted the hold
+on it on 2026-11-29 (decisions 21 to 27). It is his remote, and it stays his
+remote only while these four things hold:
+
+1. It lives and runs in this repository.
+2. It listens on `127.0.0.1` only. His phone reaches it through Tailscale
+   Serve, which stays inside the tailnet. Never bind `0.0.0.0`, the home
+   network's address or the tailnet's address, and never add a setting that
+   could.
+3. It reads and holds nothing of the agent system's.
+4. Nothing of the agent system calls it.
+
+When working on the board:
+
+- It sends the scene that was tapped. Do not add schedules, rules or anything
+  else that picks a scene (section 3).
+- Keep its checks on who is asking: the Host check, the Origin check and the
+  header a change must carry. Do not loosen them.
+- It reports "sent to Govee", never "done" (section 5).
+- An animated scene always has a run time.
+- Tailscale's settings are Raymond's. Give him the command and he runs it. Do
+  not run `tailscale serve` yourself, and never turn on Tailscale Funnel,
+  which would put the board on the public internet.
+- What the board does not do yet, such as starting at logon, waits for a row
+  in `docs/wants.md` and Raymond's word.
 
 ## 5. Working with the lamps
 
-- This machine runs Windows 11 with PowerShell. Python is `py`.
+- This machine runs Windows 11 with PowerShell.
+- The tool has its own Python environment, `.venv` in this folder, and uses
+  nothing from another project. Run it as `.\scenes ...` (that is
+  `govee_scenes.py`) or `.venv\Scripts\python.exe ...`. Never use `py`,
+  `python` or `pip` on their own: in a session they can pick another project's
+  environment, which is what hardware check 6 found.
 - The lamps take commands over Govee's cloud API only, and each lamp shows one
   colour at a time. `README.md` and `docs/hardware-check-*.md` hold what has
   been tested.
 - Govee accepting a command does not show that a lamp changed. After any
   command that changes the lights, ask Raymond what he saw.
 - Use `--dry-run` for anything that does not need the lamps.
+  `.venv\Scripts\python.exe scene_board.py --check` loads the board without
+  listening or sending, and prints which Python it ran on.
 - Write a new hardware check to `docs/hardware-check-N-YYYY-MM-DD.md`, without
   the key.

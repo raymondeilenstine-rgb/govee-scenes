@@ -1,0 +1,276 @@
+/* Scene board. Used at night from a phone, so the page stays dark and the only
+   colour on it is the light each scene would put in the room. */
+
+:root {
+  --night: #17141F;      /* the room with the lights off */
+  --wall: #231F30;       /* a tile's wall */
+  --floor: #1B1826;      /* a tile's floor */
+  --linen: #EFE9DD;      /* text, and the one solid button */
+  --dusk: #9C94AC;       /* quieter text */
+  --ember: #FF8A6B;      /* something went wrong */
+  --serif: "Noto Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html { background: var(--night); }
+
+body {
+  margin: 0 auto;
+  max-width: 46rem;
+  padding: 1.25rem 1rem 7.5rem;
+  background: var(--night);
+  color: var(--linen);
+  font: 400 1rem/1.45 var(--sans);
+  -webkit-text-size-adjust: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--linen);
+  outline-offset: 3px;
+}
+
+/* ---- top: title and what is happening now ------------------------------ */
+
+.top h1 {
+  margin: 0;
+  font: 400 1.75rem/1.15 var(--serif);
+  letter-spacing: -0.01em;
+}
+
+.now {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3rem;
+  margin-top: 0.35rem;
+}
+
+.now p {
+  flex: 1;
+  margin: 0;
+  color: var(--dusk);
+}
+
+.now.is-live p { color: var(--linen); }
+.now.is-error p { color: var(--ember); }
+
+.pill {
+  min-height: 2.75rem;
+  padding: 0 1.1rem;
+  border: 1px solid var(--dusk);
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pill:active { background: var(--wall); }
+
+/* ---- groups ------------------------------------------------------------ */
+
+.group { margin-top: 1.75rem; }
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.group h2 {
+  margin: 0;
+  font: italic 400 1.2rem/1.2 var(--serif);
+}
+
+.runfor {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--dusk);
+  font-size: 0.875rem;
+}
+
+.runfor legend {
+  float: left;
+  padding: 0;
+  margin-right: 0.35rem;
+}
+
+.runfor button {
+  min-height: 2.25rem;
+  padding: 0 0.7rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--wall);
+  cursor: pointer;
+}
+
+.runfor button[aria-pressed="true"] {
+  border-color: var(--linen);
+  color: var(--linen);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.25rem, 1fr));
+  gap: 1.1rem 0.75rem;
+  align-items: start;   /* a stretched button would centre its picture */
+}
+
+/* ---- a tile: the room, lit the way the scene would light it ------------ */
+
+.tile {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tile:disabled { cursor: default; }
+
+.room {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 14px;
+  background: linear-gradient(var(--wall) 0 74%, var(--floor) 74% 100%);
+  transition: transform 120ms ease-out;
+}
+
+.tile:active:not(:disabled) .room { transform: scale(0.975); }
+
+.tile.is-current .room { box-shadow: 0 0 0 2px var(--night), 0 0 0 4px var(--linen); }
+
+.tile[aria-busy="true"] .room { animation: sending 900ms ease-in-out infinite alternate; }
+
+@keyframes sending {
+  from { opacity: 1; }
+  to { opacity: 0.55; }
+}
+
+.lamp {
+  position: absolute;
+  bottom: 26%;
+  left: var(--x);
+  transform: translateX(-50%);
+}
+
+.lamp::before {            /* the light it throws on the wall */
+  content: "";
+  position: absolute;
+  inset: var(--spread);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--glow), transparent);
+  opacity: calc(0.18 + 0.5 * var(--b));
+}
+
+.lamp::after {             /* the lamp itself */
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--fill);
+  opacity: calc(0.45 + 0.55 * var(--b));
+}
+
+.lamp.is-tall {
+  width: 6.5%;
+  height: 58%;
+  border-radius: 999px;
+  --spread: -30% -420%;
+}
+
+.lamp.is-short {
+  width: 15%;
+  height: 21%;
+  border-radius: 45% 45% 14% 14% / 60% 60% 14% 14%;
+  --spread: -170% -150%;
+}
+
+.lamp.is-off::before { display: none; }
+.lamp.is-off::after { background: #3A3549; opacity: 1; }
+
+.lamp.is-unchanged::before { display: none; }
+.lamp.is-unchanged::after {
+  background: none;
+  border: 1px dashed var(--dusk);
+  opacity: 1;
+}
+
+.name {
+  display: block;
+  margin-top: 0.55rem;
+  font: 400 1.0625rem/1.25 var(--serif);
+}
+
+.note {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--dusk);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.tile.is-current .note { color: var(--linen); }
+.tile:disabled .name,
+.tile:disabled .note { color: var(--dusk); }
+
+/* ---- foot and the one solid button ------------------------------------- */
+
+.foot {
+  margin-top: 2.25rem;
+  color: var(--dusk);
+  font-size: 0.8125rem;
+}
+
+.foot p { margin: 0 0 0.35rem; max-width: 34rem; }
+
+.bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 1.5rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, var(--night) 42%);
+  pointer-events: none;
+}
+
+.bar button {
+  display: block;
+  width: 100%;
+  max-width: 44rem;
+  min-height: 3.25rem;
+  margin: 0 auto;
+  border: 0;
+  border-radius: 999px;
+  background: var(--linen);
+  color: var(--night);
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.bar button:active { background: #D9D2C4; }
+.bar button:focus-visible { outline-color: var(--ember); }
+.bar button[aria-busy="true"] { opacity: 0.6; }
+
+@media (prefers-reduced-motion: reduce) {
+  .room { transition: none; }
+  .tile[aria-busy="true"] .room { animation: none; opacity: 0.6; }
+}
