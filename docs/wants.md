@@ -31,3 +31,4 @@ session to.
 | Date | What I wanted | What I tried | Met by Tap-to-Run? |
 |---|---|---|---|
 | 2026-11-29 | A user interface for my custom scenes, in place of typed commands | The command line and Code sessions | Not tried |
+| 2026-11-29 | The board always on. I do not normally leave my desktop on, and the board only runs while it is on | The board on the desktop, started by hand | Not tried |
