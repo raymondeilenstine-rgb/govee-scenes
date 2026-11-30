@@ -2,29 +2,32 @@
 
 A log of things Raymond wanted from his lamps and could not get.
 
-It exists because the scene board is on hold (decision 11, 2026-11-29). The
-hold is reconsidered on what is written here, and not on a guess about what
-would be nice to have.
+## What the log is for
 
-## The rule
+Changes to how the lamps are reached start from what is written here, and not
+from a guess about what would be nice to have. An entry opens a question and
+settles nothing: Raymond decides.
 
-The scene board is reconsidered when this log holds a want that the Govee Home
-app's Tap-to-Run does not meet. An entry opens the question and settles
-nothing: Raymond decides. A board that is built must meet the four conditions
-in `CLAUDE.md`, section 4.
+- The scene board was held until this log showed a want that the Govee Home
+  app's Tap-to-Run does not meet (decision 11). Raymond lifted that hold
+  himself on 2026-11-29 (decision 21). The first row records the want behind
+  it, with Tap-to-Run marked as not tried.
+- What the board does not do yet waits for a row here. Starting when the
+  computer starts is one example.
+- A schedule that picks among scenes is not on offer (`CLAUDE.md`, section 3).
 
 ## How to log a want
 
 Add a row on the day the want comes up. Raymond can write it himself or ask a
 session to.
 
-- **What I wanted:** the thing itself, in plain words. For example: "start
-  sunset from my phone without opening the laptop".
-- **What I tried:** this tool, the Govee app, Tap-to-Run, or nothing.
-- **Met by Tap-to-Run?** Yes, no, or not tried. Only a "no" counts toward the
-  rule, so try Tap-to-Run before writing "no".
+- **What I wanted:** the thing itself, in plain words.
+- **What I tried:** this tool, the scene board, the Govee app, Tap-to-Run, or
+  nothing.
+- **Met by Tap-to-Run?** Yes, no, or not tried.
 
 ## The log
 
 | Date | What I wanted | What I tried | Met by Tap-to-Run? |
 |---|---|---|---|
+| 2026-11-29 | A user interface for my custom scenes, in place of typed commands | The command line and Code sessions | Not tried |

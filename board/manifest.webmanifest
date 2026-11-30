@@ -1,0 +1,11 @@
+{
+  "name": "Bedroom lamps",
+  "short_name": "Lamps",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#17141F",
+  "theme_color": "#17141F",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

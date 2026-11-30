@@ -15,6 +15,8 @@ govee_scenes.py - custom scenes for Govee lights, defined in YAML.
 
 Add --dry-run to any command to print what would be sent without sending it.
 
+scene_board.py, beside this file, serves the same scenes as a page of tiles.
+
 Two transports, chosen per light and per command:
 
   cloud  Govee's HTTPS API. Needs GOVEE_API_KEY (environment variable, or a
@@ -24,7 +26,8 @@ Two transports, chosen per light and per command:
          brightness, colour and white temperature only. Needs "LAN Control"
          switched on for each light in the Govee Home app.
 
-Requires Python 3.9+ and PyYAML (pip install pyyaml).
+Requires Python 3.9+ and PyYAML. README.md, under Setup, gives this tool its
+own environment (.venv) holding both.
 """
 from __future__ import annotations
 
@@ -50,9 +53,12 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 try:
     import yaml
 except ImportError:  # pragma: no cover
-    sys.exit("PyYAML is required:  pip install pyyaml")
+    sys.exit("PyYAML is missing from the Python that is running this script:\n"
+             f"  {sys.executable}\n"
+             "This tool runs in its own environment, .venv. Set it up with the two commands\n"
+             "under Setup in README.md, then use scenes.bat or start-board.bat.")
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 
 RGB = Tuple[int, int, int]
 
@@ -1116,7 +1122,13 @@ class _BudgetSpent(Exception):
     pass
 
 
-def run_animation(rig: Rig, scene: Scene, targets: List[Light], minutes: Optional[float]) -> None:
+def run_animation(rig: Rig, scene: Scene, targets: List[Light], minutes: Optional[float],
+                  stop: Optional[threading.Event] = None) -> str:
+    """Drive an animated scene until its time is up, the budget is spent or it
+    is stopped. Returns the reason it ended.
+
+    `stop` lets another thread end the animation (scene_board.py uses it). From
+    the command line it is None and Ctrl+C ends the animation instead."""
     anim = scene.animate
     assert anim is not None
     aliases = [l.alias for l in targets]
@@ -1139,7 +1151,10 @@ def run_animation(rig: Rig, scene: Scene, targets: List[Light], minutes: Optiona
         print(f"  {', '.join(over_cloud)} animate over the cloud API: about {cloud_per_hour:.0f} requests an "
               f"hour, so today's remaining budget ({max(left, 0)}) lasts roughly {hours:.1f} hours.")
         print("  Switch on LAN Control for those lights in the Govee Home app for smooth, unlimited fades.")
-    limit = f"for {minutes:g} minute(s)" if minutes else "until you press Ctrl+C"
+    if minutes:
+        limit = f"for {minutes:g} minute(s)"
+    else:
+        limit = "until it is stopped" if stop is not None else "until you press Ctrl+C"
     print(f"  Animating {', '.join(aliases)} {limit}.")
 
     if rig.dry_run:
@@ -1147,7 +1162,7 @@ def run_animation(rig: Rig, scene: Scene, targets: List[Light], minutes: Optiona
         for t in (0, 20, 40, 60):
             row = "  ".join(f"{a} {hexstr(motion.color_at(i, t))}" for i, a in enumerate(aliases))
             print(f"    t={t:>2}s  {row}")
-        return
+        return "dry run"
 
     def wake(light: Light) -> None:
         rig.power(light, True)
@@ -1161,10 +1176,13 @@ def run_animation(rig: Rig, scene: Scene, targets: List[Light], minutes: Optiona
     due = [0.0] * len(targets)
     sent: List[Optional[RGB]] = [None] * len(targets)
     last_line = -1e9
-    interactive = sys.stdout.isatty()
+    interactive = sys.stdout.isatty() and stop is None
     reason = "time is up"
     try:
         while True:
+            if stop is not None and stop.is_set():
+                reason = "stopped"
+                break
             t = time.monotonic() - start
             if minutes and t >= minutes * 60:
                 break
@@ -1191,7 +1209,11 @@ def run_animation(rig: Rig, scene: Scene, targets: List[Light], minutes: Optiona
                 stamp = time.strftime("%H:%M:%S", time.gmtime(now))
                 line = f"  {stamp}  {colours}  cloud requests today: {rig.budget.count}"
                 print(("\r" + line + "   ") if interactive else line, end="" if interactive else "\n", flush=True)
-            time.sleep(max(0.02, min(min(due) - (time.monotonic() - start), 0.5)))
+            pause = max(0.02, min(min(due) - (time.monotonic() - start), 0.5))
+            if stop is not None:
+                stop.wait(pause)
+            else:
+                time.sleep(pause)
     except _BudgetSpent:
         pass
     except KeyboardInterrupt:
@@ -1201,6 +1223,7 @@ def run_animation(rig: Rig, scene: Scene, targets: List[Light], minutes: Optiona
         if interactive:
             print()
     print(f"  Animation ended: {reason}.")
+    return reason
 
 
 # --------------------------------------------------------------------------
@@ -1214,7 +1237,9 @@ def _setup(args: argparse.Namespace) -> Tuple[Config, Cache, Rig]:
     return cfg, cache, Rig(cfg, cache, dry_run=args.dry_run)
 
 
-def apply_scene(rig: Rig, scene: Scene, minutes: Optional[float] = None) -> None:
+def apply_scene(rig: Rig, scene: Scene, minutes: Optional[float] = None,
+                stop: Optional[threading.Event] = None) -> Optional[str]:
+    """Apply one scene. For an animated scene, returns why the animation ended."""
     cfg = rig.cfg
     static = [cfg.lights[a] for a in scene.lights]
     targets: List[Light] = []
@@ -1229,7 +1254,8 @@ def apply_scene(rig: Rig, scene: Scene, minutes: Optional[float] = None) -> None
     print(f'Scene "{scene.name}"' + (f" - {scene.description}" if scene.description else ""))
     rig.together([lambda l=light: rig.apply_spec(l, scene.lights[l.alias]) for light in static])
     if scene.animate:
-        run_animation(rig, scene, targets, minutes)
+        return run_animation(rig, scene, targets, minutes, stop)
+    return None
 
 
 def cmd_apply(args: argparse.Namespace) -> None:

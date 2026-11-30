@@ -12,13 +12,15 @@
 #   no   LAN control: the option is not offered for these lamps
 #
 # Try any effect on one lamp without editing this file:
-#   py govee_scenes.py preview floor_lamp Fire
+#   .\scenes preview floor_lamp Fire
 
 settings:
   # auto   use the local network for any light that answers there, cloud otherwise
   # cloud  always use Govee's cloud API
   # lan    local network only (no API key needed; no segments or built-in scenes)
-  transport: auto
+  # These lamps do not offer LAN control (hardware checks 1 and 2), and "auto"
+  # spends over a second on every command looking for it, so this is "cloud".
+  transport: cloud
 
   # Govee allows 10,000 cloud requests per API key per 24 hours. Animations
   # stop when this many have been used, leaving the rest for everyday control.
@@ -30,6 +32,20 @@ settings:
 
   # A gradient is painted in at most this many bands, one cloud request each.
   max_gradient_bands: 6
+
+
+# ---------------------------------------------------------------------------
+# The scene board (scene_board.py): the same scenes as a page of tiles.
+# It listens on this computer only, and there is no setting that changes that.
+#   port   the page is at http://127.0.0.1:<port>/
+#   hosts  other names the page is opened under. When Tailscale Serve carries
+#          it to your phone, put this computer's Tailscale name here, e.g.
+#          hosts: ["my-desktop.example.ts.net"]
+# Restart the board after editing this file.
+# ---------------------------------------------------------------------------
+board:
+  port: 8377
+  hosts: []
 
 
 # ---------------------------------------------------------------------------

@@ -1,11 +1,15 @@
 # Govee custom scenes
 
-Define lighting scenes for Govee lights in a YAML file and apply them from the command line. Set up for a bedroom with two H6052 table lamps and one H6073 floor lamp.
+Define lighting scenes for Govee lights in a YAML file and apply them from the command line or from a page of tiles. Set up for a bedroom with two H6052 table lamps and one H6073 floor lamp.
 
 | File | Purpose |
 |---|---|
-| `govee_scenes.py` | The scene engine (version 0.2.1). One file, needs Python 3.9+ and PyYAML. |
+| `govee_scenes.py` | The scene engine (version 0.3.0). One file, needs Python 3.9+ and PyYAML. |
 | `scenes.yaml` | The lights, a colour palette and 17 scenes. This is the file you edit. |
+| `scene_board.py`, `board/` | The scene board: the same scenes as a page of tiles. No extra dependency. |
+| `start-board.bat` | Double-click to start the scene board on Windows. |
+| `scenes.bat` | Runs `govee_scenes.py` on Windows, for example `.\scenes list`. |
+| `.venv/` | The tool's own Python environment. You create it in step 1 below. Git ignores it. |
 | `docs/` | Hardware check reports: what was tried on the real lamps and what happened. |
 
 ## What works on these lamps
@@ -30,10 +34,12 @@ So a scene here gives each lamp one colour, one of Govee's built-in effects, or 
 
 ## Setup
 
-1. **Install Python and the one dependency.** On Windows the command is `py`; on macOS and Linux it is usually `python3`.
+1. **Give the tool its own Python environment.** Run these two commands once, in this folder. They create a `.venv` folder that holds PyYAML for this tool alone.
    ```
-   py -m pip install -r requirements.txt
+   py -3.12 -m venv .venv
+   .venv\Scripts\python -m pip install -r requirements.txt
    ```
+   Any Python from 3.9 up works; 3.12 is the version the hardware checks ran on. `scenes.bat` and `start-board.bat` both use this environment, so use them and not plain `py` or `python`. Those can pick a different Python, including another project's environment when one is active in the terminal. On macOS and Linux the equivalents are `python3 -m venv .venv` and `.venv/bin/python`.
 2. **Get an API key.** In the Govee Home app: profile tab, gear icon, *Apply for API Key*. Govee emails the key. One key per account: applying again cancels the old one.
 3. **Store the key** in a file named `.env` beside `scenes.yaml`, as a single line:
    ```
@@ -42,15 +48,17 @@ So a scene here gives each lamp one colour, one of Govee's built-in effects, or 
    `.env` is ignored by Git. Keep it that way.
 4. **Find the lights.** For a fresh `scenes.yaml` with placeholder IDs:
    ```
-   py govee_scenes.py discover --write
+   .\scenes discover --write
    ```
-5. **Check left and right** with `py govee_scenes.py identify lamp_left`, and swap the two `device:` values if the wrong lamp blinks.
+5. **Check left and right** with `.\scenes identify lamp_left`, and swap the two `device:` values if the wrong lamp blinks.
 6. **Apply a scene.**
    ```
-   py govee_scenes.py apply sunset
+   .\scenes apply sunset
    ```
 
 ## Commands
+
+Run each as `.\scenes COMMAND` from this folder, for example `.\scenes list`.
 
 | Command | What it does |
 |---|---|
@@ -68,6 +76,36 @@ So a scene here gives each lamp one colour, one of Govee's built-in effects, or 
 Add `--dry-run` to any command to print what would be sent without sending it.
 
 Run `builtin` once for each light. It saves that lamp's list of effect names, which is what `list` checks scenes against.
+
+## The scene board
+
+`scene_board.py` shows the same scenes as a page of tiles. Each tile is a small picture of the room lit the way that scene lights it. Tap a tile and the scene is sent, exactly as `apply` would send it.
+
+**Start it** by double-clicking `start-board.bat`, or with:
+
+```
+.venv\Scripts\python scene_board.py
+```
+
+Then open http://127.0.0.1:8377/ in a browser on the same computer. Leave the board's window open. Closing it stops the board and leaves the lamps as they are.
+
+| On the page | What it does |
+|---|---|
+| A tile | Sends that scene. The tile is then marked "Sent at" with the time. |
+| A tile under *Moving* | Starts an animated scene for the run time chosen beside the heading: 30 minutes, 1 hour or 2 hours. It always ends by itself. |
+| Stop | Ends a running animation and leaves the lamps as they are. |
+| Lights off | Stops any animation and turns the three lamps off. |
+
+Things to know:
+
+- **"Sent" is not "done".** The page reports that Govee accepted the command. Govee has accepted commands that did nothing (the first hardware check), so look at the lamps.
+- **It listens on this computer only**, at `127.0.0.1`, and has no setting that changes that. It answers only to its own address and to names listed under `board: hosts:` in `scenes.yaml`, and it accepts changes only from its own page.
+- **It picks nothing.** There are no schedules and no rules. It sends the scene you tap.
+- **Restart it after editing `scenes.yaml`.** It reads the file once, at start.
+- **The request allowance still applies.** The page shows what is left today. When it is spent, scenes are refused and Lights off still works.
+- `.venv\Scripts\python scene_board.py --check` loads everything, says what would be served and which Python it is running on, and exits without listening.
+
+**From a phone.** The plan is Tailscale Serve, which forwards the tailnet to the board's local port, so the board itself never listens beyond this computer. That step has not been done yet.
 
 ## Writing scenes
 
@@ -135,7 +173,7 @@ Govee allows 10,000 cloud requests per API key per day. Applying a scene costs t
 
 The script still handles both, for other Govee models:
 
-- **LAN.** With `transport: auto`, a light that answers on the local network is driven there for power, colour, white and brightness, with no request limit and smooth fades. Turn on *LAN Control* in the light's settings in the Govee Home app.
+- **LAN.** With `transport: auto` (this file sets `cloud`, because these lamps have no LAN control), a light that answers on the local network is driven there for power, colour, white and brightness, with no request limit and smooth fades. Turn on *LAN Control* in the light's settings in the Govee Home app.
 - **Segments.** A light whose segments respond takes `gradient`. Run `test-segments` first. If the API reports segments that do not respond, set `segments: 0` under that light, as this file does for all three lamps.
 
 ## Files the script creates
@@ -150,4 +188,6 @@ The script still handles both, for other Govee models:
 
 Each version is run against a mock of Govee's cloud API and LAN protocol that mirrors what the real account returned: the three lamps' capability lists, their real scene names, the DIY scene, and the account's app groups. All 17 scenes, discovery, effect listing, `preview`, name warnings, snapshots, both animation modes, rate-limit handling and the cloud and LAN fallback pass there.
 
-On the real lamps, five checks ran on 2026-11-29: the first version twice, 0.2.0 twice and 0.2.1 once. Everything described here has been run on them except snapshots, LAN control and gradients, which these lamps do not offer.
+On the real lamps, five checks ran on 2026-11-29: the first version twice, 0.2.0 twice and 0.2.1 once. Everything the command line does has been run on them except snapshots, LAN control and gradients, which these lamps do not offer. Those five checks were run from Claude Code sessions in which `py` picked another project's Python environment (3.12.10 with PyYAML 6.0.3). The sixth check found that when the board would not start from a double-click, and the tool has had its own environment since.
+
+Version 0.3.0 and the scene board were run against the same mock on 2026-11-29: 128 checks covering each address the board answers, who may ask (the Host and Origin checks and the header a change must carry), still scenes, lamp effects, animated scenes started, replaced and stopped, Govee's refusals, the request budget, where the board listens, which Python it runs on, and the command line behaving as 0.2.1 did. The two `.bat` files cannot be run on the test machine and were first run in check 6. The page was also driven in Chrome at phone size: tiles, Stop, Lights off, a refusal from Govee, and a change attempted from another origin. **Neither has been run on the real lamps yet.**

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17141F">
+<meta name="color-scheme" content="dark">
+<title>Bedroom lamps</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/board.css">
+</head>
+<body>
+<header class="top">
+  <h1>Bedroom lamps</h1>
+  <div class="now" id="now" role="status" aria-live="polite">
+    <p id="now-text">Loading the scenes</p>
+    <button type="button" id="stop" class="pill" hidden>Stop</button>
+  </div>
+</header>
+
+<main id="scenes" aria-busy="true"></main>
+
+<footer class="foot">
+  <p id="budget"></p>
+  <p>“Sent” means Govee accepted the command. Look at the lamps to be sure.</p>
+</footer>
+
+<div class="bar">
+  <button type="button" id="off">Lights off</button>
+</div>
+
+<script src="/board.js" defer></script>
+</body>
+</html>
