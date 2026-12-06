@@ -68,6 +68,10 @@ When working on the board:
 
 - It sends the scene that was tapped. Do not add schedules, rules or anything
   else that picks a scene (section 3).
+- The brightness slider raises or lowers what the current scene gives each
+  lamp. It sends brightness and nothing else, and it picks nothing. Its level
+  is kept in memory only, so a board that has just started is at the middle:
+  every scene as written.
 - Keep its checks on who is asking: the Host check, the Origin check and the
   header a change must carry. Do not loosen them.
 - It reports "sent to Govee", never "done" (section 5).
@@ -75,8 +79,17 @@ When working on the board:
 - Tailscale's settings are Raymond's. Give him the command and he runs it. Do
   not run `tailscale serve` yourself, and never turn on Tailscale Funnel,
   which would put the board on the public internet.
-- What the board does not do yet, such as starting at logon, waits for a row
-  in `docs/wants.md` and Raymond's word.
+- Starting at sign-in is Raymond's to switch on and off (2026-12-06):
+  `autostart-on.bat` adds one shortcut to his Startup folder and
+  `autostart-off.bat` removes it. Do not run either, and do not add any other
+  way for the board to start by itself, such as a scheduled task, a service or
+  a registry entry.
+- Starting the board sends nothing to the lamps. Keep it so.
+- The board that starts at sign-in runs whatever this folder holds. End a
+  session with the folder on `main` and level with `origin/main`, or tell
+  Raymond that it is not.
+- What the board does not do yet waits for a row in `docs/wants.md` and
+  Raymond's word.
 
 ## 5. Working with the lamps
 
@@ -94,5 +107,9 @@ When working on the board:
 - Use `--dry-run` for anything that does not need the lamps.
   `.venv\Scripts\python.exe scene_board.py --check` loads the board without
   listening or sending, and prints which Python it ran on.
+- `.venv\Scripts\python.exe tests\check_board.py` runs the board's checks
+  against a mock of Govee on this machine. It sends nothing to Govee or the
+  lamps and does not read the key. Run it before publishing a change to the
+  board or the engine, and say how many checks passed.
 - Write a new hardware check to `docs/hardware-check-N-YYYY-MM-DD.md`, without
   the key.

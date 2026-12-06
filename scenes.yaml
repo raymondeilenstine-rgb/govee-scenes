@@ -41,11 +41,25 @@ settings:
 #   hosts  other names the page is opened under. When Tailscale Serve carries
 #          it to your phone, put this computer's Tailscale name here, e.g.
 #          hosts: ["my-desktop.example.ts.net"]
+#   brightness  the page's slider. It raises or lowers every lamp from what a
+#          scene gives it, so lamps a scene sets apart stay apart.
+#            levels   how many levels the slider has. An odd number: the
+#                     middle one is each scene exactly as written below.
+#            lowest   the dimmest level, as a share of what a scene says.
+#                     0.3 takes a lamp at 50 down to 15.
+#            highest  the brightest level. 2.0 takes a lamp at 50 up to 100.
+#                     No lamp goes above 100 or below 1.
+#          The levels between are evenly spaced by ratio. A lamp that a scene
+#          gives no brightness is left alone by the slider.
 # Restart the board after editing this file.
 # ---------------------------------------------------------------------------
 board:
   port: 8377
   hosts: ["desktop-lg4fdn2.tailc45974.ts.net"]
+  brightness:
+    levels: 9
+    lowest: 0.3
+    highest: 2.0
 
 
 # ---------------------------------------------------------------------------
