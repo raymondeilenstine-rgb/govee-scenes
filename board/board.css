@@ -73,6 +73,135 @@ button:focus-visible {
 
 .pill:active { background: var(--wall); }
 
+/* ---- brightness: one slider for the whole room --------------------------
+   The middle is every scene as written. Each step moves every lamp by the
+   same share, so the tiles below dim and brighten with it. */
+
+.dim { margin-top: 0.6rem; }
+.dim[hidden] { display: none; }
+
+.dim-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--dusk);
+  font-size: 0.875rem;
+}
+
+.dim-head output { color: var(--linen); }
+
+.dim-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.15rem;
+}
+
+.step {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1px solid var(--dusk);
+  border-radius: 50%;
+  background: transparent;
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.step:active:not(:disabled) { background: var(--wall); }
+.step:disabled { opacity: 0.4; cursor: default; }
+
+.dim-slide {
+  --thumb: 1.6rem;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.dim-slide input {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;      /* above the ticks, so the thumb covers them */
+  display: block;
+  width: 100%;
+  height: 2.75rem;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dim-slide input:disabled { cursor: default; }
+.dim-slide input:disabled::-webkit-slider-thumb { background: #6E6780; }
+.dim-slide input:disabled::-moz-range-thumb { background: #6E6780; }
+
+.dim-slide input:focus-visible {
+  outline: 2px solid var(--linen);
+  outline-offset: 0;
+  border-radius: 999px;
+}
+
+.dim-slide input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #3A3549, var(--dusk));
+}
+
+.dim-slide input::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #3A3549, var(--dusk));
+}
+
+.dim-slide input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc((4px - var(--thumb)) / 2);
+  border: 0;
+  border-radius: 50%;
+  background: var(--linen);
+}
+
+.dim-slide input::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 0;
+  border-radius: 50%;
+  background: var(--linen);
+}
+
+.dim[aria-busy="true"] input::-webkit-slider-thumb { box-shadow: 0 0 0 5px rgba(239, 233, 221, 0.22); }
+.dim[aria-busy="true"] input::-moz-range-thumb { box-shadow: 0 0 0 5px rgba(239, 233, 221, 0.22); }
+
+.ticks {                   /* one mark per level, under the track */
+  position: absolute;
+  left: calc(var(--thumb) / 2);
+  right: calc(var(--thumb) / 2);
+  top: 50%;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.ticks span {
+  width: 2px;
+  height: 10px;
+  margin: -5px -1px 0;
+  border-radius: 1px;
+  background: var(--dusk);
+  opacity: 0.55;
+}
+
+.ticks span.is-middle {    /* as written */
+  height: 18px;
+  margin-top: -9px;
+  background: var(--linen);
+  opacity: 0.9;
+}
+
 /* ---- groups ------------------------------------------------------------ */
 
 .group { margin-top: 1.75rem; }

@@ -6,7 +6,8 @@ scene_board.py - a private page of scene tiles for govee_scenes.py.
     python scene_board.py --check    load everything, say what would be served, and exit
 
 Then open http://127.0.0.1:8377/ on this computer. Tap a tile and the scene is
-sent to the lamps, exactly as `govee_scenes.py apply` would send it.
+sent to the lamps, exactly as `govee_scenes.py apply` would send it. The
+brightness slider raises or lowers every lamp from what the scene gives it.
 
 What this file holds itself to (CLAUDE.md, section 4):
 
@@ -14,6 +15,7 @@ What this file holds itself to (CLAUDE.md, section 4):
     reaches it through Tailscale Serve, which forwards to this address.
   - It starts the scene that was tapped. Nothing in it picks a scene.
   - It reads scenes.yaml and the Govee key, and nothing else.
+  - Starting it sends nothing to the lamps.
 
 Settings live in an optional `board:` section of scenes.yaml:
 
@@ -21,6 +23,10 @@ Settings live in an optional `board:` section of scenes.yaml:
       port: 8377
       hosts: []     # other names the page is opened under, such as the
                     # desktop's Tailscale name
+      brightness:   # the slider's scale
+        levels: 9     # an odd number; the middle level is each scene as written
+        lowest: 0.3   # the dimmest level, as a share of what a scene says
+        highest: 2.0  # the brightest level
 
 Requires Python 3.9+ and PyYAML, the same as govee_scenes.py, from this tool's
 own environment (.venv; see Setup in README.md). On Windows, start-board.bat
@@ -36,6 +42,7 @@ import socket
 import sys
 import threading
 import time
+from dataclasses import dataclass, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -49,6 +56,11 @@ RUN_MINUTES = (30, 60, 120)   # an animated scene always gets one of these
 DEFAULT_MINUTES = 60
 MAX_BODY = 4096               # bytes accepted in a request body
 ACTION_HEADER = "X-Scene-Board"
+
+DEFAULT_LEVELS = 9            # the brightness slider: four dimmer, as written, four brighter
+DEFAULT_LOWEST = 0.3          # its dimmest level, as a share of what a scene says
+DEFAULT_HIGHEST = 2.0         # its brightest level
+MAX_LEVELS = 21
 
 ASSET_DIR = Path(__file__).resolve().parent / "board"
 ASSETS: Dict[str, Tuple[str, str]] = {
@@ -82,16 +94,90 @@ def say(text: str) -> None:
 
 
 # --------------------------------------------------------------------------
+# The brightness slider's scale
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Dimmer:
+    """An odd number of levels, numbered from -half to +half.
+
+    Level 0 is every scene exactly as scenes.yaml writes it. Any other level
+    multiplies what the scene gives each lamp, so lamps a scene sets apart stay
+    apart: one at 90 and one at 30 become 45 and 15, never 45 and 45. Going
+    down, each level is the same share dimmer than the one above it, ending at
+    `lowest`. Going up, each is the same share brighter, ending at `highest`.
+
+    The result is always worked out from the scene as written, never from what
+    was sent last, so moving the slider there and back returns the same numbers.
+    A lamp cannot go below 1 or above 100, so at the ends lamps can meet."""
+
+    levels: int = DEFAULT_LEVELS
+    lowest: float = DEFAULT_LOWEST
+    highest: float = DEFAULT_HIGHEST
+
+    @property
+    def half(self) -> int:
+        return (self.levels - 1) // 2
+
+    def holds(self, level: Any) -> bool:
+        return (not isinstance(level, bool) and isinstance(level, int)
+                and -self.half <= level <= self.half)
+
+    def factor(self, level: int) -> float:
+        if level == 0:
+            return 1.0
+        return (self.lowest if level < 0 else self.highest) ** (abs(level) / self.half)
+
+    def at(self, brightness: Optional[int], level: int) -> Optional[int]:
+        """What a lamp the scene puts at `brightness` is sent at this level."""
+        if brightness is None or level == 0:
+            return brightness
+        return min(max(int(brightness * self.factor(level) + 0.5), 1), 100)
+
+    def label(self, level: int) -> str:
+        if level == 0:
+            return "as written"
+        count = abs(level)
+        return f"{count} level{'' if count == 1 else 's'} {'dimmer' if level < 0 else 'brighter'}"
+
+
+def load_dimmer(raw: Any) -> Dimmer:
+    """Read the optional `brightness:` settings under `board:`."""
+    if raw is None:
+        return Dimmer()
+    if not isinstance(raw, dict):
+        raise gs.ConfigError("board: brightness takes settings: levels, lowest and highest.")
+    unknown = set(raw) - {"levels", "lowest", "highest"}
+    if unknown:
+        raise gs.ConfigError(f"board: brightness has unknown setting(s) {sorted(unknown)}. "
+                             f"It takes levels, lowest and highest.")
+    levels = raw.get("levels", DEFAULT_LEVELS)
+    if (isinstance(levels, bool) or not isinstance(levels, int)
+            or not 3 <= levels <= MAX_LEVELS or levels % 2 == 0):
+        raise gs.ConfigError(f"board: brightness levels must be an odd whole number from 3 to {MAX_LEVELS}, "
+                             f"so that the middle level is each scene as written. Got {levels!r}.")
+    lowest = raw.get("lowest", DEFAULT_LOWEST)
+    if isinstance(lowest, bool) or not isinstance(lowest, (int, float)) or not 0.05 <= lowest < 1:
+        raise gs.ConfigError(f"board: brightness lowest is the dimmest level as a share of what a scene "
+                             f"says, from 0.05 up to but not including 1. Got {lowest!r}.")
+    highest = raw.get("highest", DEFAULT_HIGHEST)
+    if isinstance(highest, bool) or not isinstance(highest, (int, float)) or not 1 < highest <= 10:
+        raise gs.ConfigError(f"board: brightness highest is the brightest level as a multiple of what a "
+                             f"scene says, above 1 and at most 10. Got {highest!r}.")
+    return Dimmer(levels, float(lowest), float(highest))
+
+
+# --------------------------------------------------------------------------
 # Settings
 # --------------------------------------------------------------------------
 
-def load_board_settings(path: Path) -> Tuple[int, List[str]]:
-    """Read the optional `board:` section of scenes.yaml: (port, extra hosts)."""
+def load_board_settings(path: Path) -> Tuple[int, List[str], Dimmer]:
+    """Read the optional `board:` section of scenes.yaml: (port, extra hosts, dimmer)."""
     raw = gs.yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     section = raw.get("board") or {}
     if not isinstance(section, dict):
         raise gs.ConfigError("board: expected settings such as port and hosts.")
-    unknown = set(section) - {"port", "hosts"}
+    unknown = set(section) - {"port", "hosts", "brightness"}
     if unknown:
         raise gs.ConfigError(f"board: unknown setting(s) {sorted(unknown)}. "
                              f"The board has no setting for the address it listens on.")
@@ -108,7 +194,7 @@ def load_board_settings(path: Path) -> Tuple[int, List[str]]:
         if "/" in name or ":" in name or " " in name:
             raise gs.ConfigError(f'board: hosts takes bare names without "https://" or a port, got "{host}".')
         cleaned.append(name)
-    return port, cleaned
+    return port, cleaned, load_dimmer(section.get("brightness"))
 
 
 def host_name(value: str) -> str:
@@ -162,10 +248,40 @@ def lamp_view(alias: str, spec: Optional[gs.Spec]) -> Dict[str, Any]:
     return view
 
 
+def moving_aliases(cfg: gs.Config, scene: gs.Scene) -> List[str]:
+    """The lamps a scene animates, chosen as govee_scenes.apply_scene chooses them."""
+    if not scene.animate:
+        return []
+    return scene.animate.targets or [a for a in cfg.lights if a not in scene.lights]
+
+
+def scene_at(scene: gs.Scene, dimmer: Dimmer, level: int) -> gs.Scene:
+    """The scene as the slider's level sends it. The scene itself is not changed."""
+    if level == 0:
+        return scene
+    lights = {alias: spec if spec.off else replace(spec, brightness=dimmer.at(spec.brightness, level))
+              for alias, spec in scene.lights.items()}
+    return replace(scene, lights=lights, brightness=dimmer.at(scene.brightness, level))
+
+
+def brightness_plan(cfg: gs.Config, scene: gs.Scene) -> List[Tuple[gs.Light, int]]:
+    """Each lamp the scene gives a brightness, with that brightness as written.
+
+    A lamp the scene turns off, does not mention or gives no brightness is left
+    out: the slider has nothing of the scene's to raise or lower there."""
+    moving = moving_aliases(cfg, scene)
+    plan: List[Tuple[gs.Light, int]] = []
+    for alias, light in cfg.lights.items():
+        spec = scene.lights.get(alias)
+        if alias in moving and scene.brightness is not None:
+            plan.append((light, scene.brightness))   # what run_animation sets as it starts
+        elif spec is not None and not spec.off and spec.brightness is not None:
+            plan.append((light, spec.brightness))
+    return plan
+
+
 def scene_view(cfg: gs.Config, scene: gs.Scene) -> Dict[str, Any]:
-    moving: List[str] = []
-    if scene.animate:
-        moving = scene.animate.targets or [a for a in cfg.lights if a not in scene.lights]
+    moving = moving_aliases(cfg, scene)
     lamps = []
     for alias in cfg.lights:
         if alias in moving and scene.animate:
@@ -189,35 +305,54 @@ def scene_view(cfg: gs.Config, scene: gs.Scene) -> Dict[str, Any]:
 # --------------------------------------------------------------------------
 
 class Board:
-    def __init__(self, cfg: gs.Config, cache: gs.Cache):
+    def __init__(self, cfg: gs.Config, cache: gs.Cache, dimmer: Optional[Dimmer] = None):
         self.cfg = cfg
+        self.dimmer = dimmer or Dimmer()
         self.rig = gs.Rig(cfg, cache, dry_run=False)
-        self._state = threading.Lock()     # guards running and last
-        self._action = threading.Lock()    # one apply, stop or off at a time
+        self._state = threading.Lock()     # guards running, last, current and level
+        self._action = threading.Lock()    # one apply, stop, off or brightness at a time
         self._worker: Optional[threading.Thread] = None
         self._stop = threading.Event()
         self.running: Optional[Dict[str, Any]] = None
         self.last: Optional[Dict[str, Any]] = None
+        # The scene this board last sent, for as long as the lamps should still
+        # show it. The slider acts on it. None after Lights off, after a failure,
+        # and until the first scene is tapped: the board then cannot say what
+        # the lamps show, so the slider only keeps its level for the next scene.
+        self.current: Optional[Dict[str, Any]] = None
+        # The slider's level. It is kept in memory only, so a board that has
+        # just started is always at 0: every scene as written.
+        self.level = 0
 
     # -- what the page reads -------------------------------------------------
 
     def scenes(self) -> Dict[str, Any]:
+        half = self.dimmer.half
+        span = range(-half, half + 1)
         return {"version": gs.__version__,
                 "lamps": list(self.cfg.lights),
                 "scenes": [scene_view(self.cfg, s) for s in self.cfg.scenes.values()],
                 "run_minutes": list(RUN_MINUTES),
-                "default_minutes": DEFAULT_MINUTES}
+                "default_minutes": DEFAULT_MINUTES,
+                "brightness": {"min": -half, "max": half,
+                               "factors": [round(self.dimmer.factor(k), 4) for k in span],
+                               "labels": [self.dimmer.label(k) for k in span]}}
 
     def state(self) -> Dict[str, Any]:
         with self._state:
             running = dict(self.running) if self.running else None
             last = dict(self.last) if self.last else None
-        if running:
-            running.pop("token", None)
+            current = dict(self.current) if self.current else None
+            level = self.level
+        for entry in (running, current):
+            if entry:
+                entry.pop("token", None)
         return {"now": time.time(),
                 "busy": self._action.locked(),
                 "running": running,
                 "last": last,
+                "current": current,
+                "brightness": {"level": level, "label": self.dimmer.label(level)},
                 "budget": {"remaining": max(self.rig.budget.remaining(), 0),
                            "limit": self.cfg.settings.daily_request_budget}}
 
@@ -227,6 +362,18 @@ class Board:
         with self._state:
             self.last = {"action": action, "scene": scene, "ok": ok, "text": text, "at": time.time()}
         say(text if ok else f"FAILED  {text}")
+
+    def _remember(self, name: str, moving: bool, token: Any = None) -> None:
+        with self._state:
+            self.current = {"scene": name, "at": time.time(), "moving": moving, "token": token}
+
+    def _forget(self) -> None:
+        with self._state:
+            self.current = None
+
+    def _animating(self) -> bool:
+        worker = self._worker
+        return worker is not None and worker.is_alive()
 
     def _halt(self) -> Optional[str]:
         """End a running animation. Returns its scene name, or None if nothing ran.
@@ -271,20 +418,25 @@ class Board:
         try:
             self._halt()
             self._need_budget()
+            level = self.level
+            dimmed = scene_at(scene, self.dimmer, level)   # level 0 is the scene itself
+            how = "" if level == 0 else f", {self.dimmer.label(level)}"
             if scene.animate:
-                self._start_animation(scene, int(minutes))
-                return {"ok": True, "text": f"{title} started"}
+                self._start_animation(dimmed, int(minutes), how)
+                return {"ok": True, "text": f"{title} started{how}"}
             try:
-                gs.apply_scene(self.rig, scene)
+                gs.apply_scene(self.rig, dimmed)
             except (gs.GoveeError, gs.ConfigError) as err:
+                self._forget()   # some lamps may have changed and others not
                 self._record("apply", scene.name, False, f"{title} failed: {err}")
                 raise BoardError(502, f"{title} failed: {err}") from None
-            self._record("apply", scene.name, True, f"{title} sent to Govee")
-            return {"ok": True, "text": f"{title} sent to Govee"}
+            self._remember(scene.name, moving=False)
+            self._record("apply", scene.name, True, f"{title} sent to Govee{how}")
+            return {"ok": True, "text": f"{title} sent to Govee{how}"}
         finally:
             self._action.release()
 
-    def _start_animation(self, scene: gs.Scene, minutes: int) -> None:
+    def _start_animation(self, scene: gs.Scene, minutes: int, how: str = "") -> None:
         title = title_of(scene.name)
         stop = threading.Event()
         token = object()
@@ -293,6 +445,7 @@ class Board:
         with self._state:
             self.running = {"scene": scene.name, "title": title, "since": now,
                             "until": now + minutes * 60, "token": token}
+            self.current = {"scene": scene.name, "at": now, "moving": True, "token": token}
 
         def run() -> None:
             ok, text = True, ""
@@ -308,9 +461,11 @@ class Board:
                 with self._state:
                     if self.running and self.running.get("token") is token:
                         self.running = None
+                    if not ok and self.current and self.current.get("token") is token:
+                        self.current = None
             self._record("ended", scene.name, ok, text)
 
-        say(f"{title} started for {minutes} minutes")
+        say(f"{title} started for {minutes} minutes{how}")
         self._worker = threading.Thread(target=run, name=f"scene-{scene.name}", daemon=True)
         self._worker.start()
 
@@ -333,12 +488,59 @@ class Board:
                 self.rig.resolve(lights)
                 self.rig.together([lambda l=light: self.rig.power(l, False) for light in lights])
             except (gs.GoveeError, gs.ConfigError) as err:
+                self._forget()
                 self._record("off", None, False, f"Lights off failed: {err}")
                 raise BoardError(502, f"Lights off failed: {err}") from None
+            self._forget()
             self._record("off", None, True, "Lights off sent to Govee")
             return {"ok": True, "text": "Lights off sent to Govee"}
         finally:
             self._action.release()
+
+    def set_level(self, level: Any) -> Dict[str, Any]:
+        """Move the brightness slider.
+
+        Every lamp the current scene gives a brightness is sent that brightness
+        at the new level, and nothing else is sent: no colour, no power and no
+        scene. A running animation keeps running. With no current scene the
+        level is only kept, for the next scene that is tapped."""
+        if not self.dimmer.holds(level):
+            half = self.dimmer.half
+            raise BoardError(400, f"Brightness takes a whole level from {-half} to {half}.")
+        label = self.dimmer.label(level)
+        self._begin()
+        try:
+            if level == self.level:
+                return {"ok": True, "text": f"Brightness is already {label}"}
+            with self._state:
+                name = self.current["scene"] if self.current else None
+            scene = self.cfg.scenes.get(name) if name else None
+            if scene is None:
+                return self._keep_level(level, None, f"Brightness ({label}) kept for the next scene you tap")
+            plan = brightness_plan(self.cfg, scene)
+            if not plan:
+                return self._keep_level(level, scene.name, f"Brightness ({label}) kept. {title_of(scene.name)} "
+                                                           f"gives its lamps no brightness to change")
+            self._need_budget()
+            jobs = [lambda l=light, b=self.dimmer.at(written, level): self.rig.brightness(l, b)
+                    for light, written in plan]
+            try:
+                if not self._animating():   # a running animation has already resolved its lamps
+                    self.rig.resolve([light for light, _ in plan])
+                self.rig.together(jobs)
+            except (gs.GoveeError, gs.ConfigError) as err:
+                # The level stays where it was. Some lamps may have changed.
+                self._record("brightness", scene.name, False, f"Brightness failed: {err}")
+                raise BoardError(502, f"Brightness failed: {err}") from None
+            return self._keep_level(level, scene.name, f"Brightness ({label}) sent to Govee")
+        finally:
+            self._action.release()
+
+    def _keep_level(self, level: int, scene: Optional[str], text: str) -> Dict[str, Any]:
+        with self._state:
+            self.level = level
+        self._record("brightness", scene, True, text)
+        return {"ok": True, "text": text}
 
     def shutdown(self) -> None:
         self._stop.set()
@@ -490,6 +692,8 @@ class Handler(BaseHTTPRequestHandler):
                 reply = board.stop()
             elif path == "/api/off":
                 reply = board.off()
+            elif path == "/api/brightness":
+                reply = board.set_level(body.get("level"))
             else:
                 self._json(404, {"ok": False, "text": "There is nothing at that address."})
                 return
@@ -530,7 +734,7 @@ def in_own_environment() -> bool:
 
 def build(config: Optional[str]) -> Tuple[gs.Config, Board, int, List[str], Dict[str, Tuple[bytes, str]]]:
     cfg = gs.load_config(gs.find_config(config))
-    port, hosts = load_board_settings(cfg.path)
+    port, hosts, dimmer = load_board_settings(cfg.path)
     cache = gs.Cache(cfg.folder / gs.CACHE_FILE)
     gs.enrich_lights(cfg, cache)
     unfilled = [light.alias for light in cfg.lights.values() if light.placeholder]
@@ -540,7 +744,7 @@ def build(config: Optional[str]) -> Tuple[gs.Config, Board, int, List[str], Dict
     if cfg.settings.transport != "lan" and not gs.load_api_key(cfg.folder):
         raise gs.ConfigError("No Govee API key was found. Set GOVEE_API_KEY or add it to a .env file "
                              "beside scenes.yaml.")
-    return cfg, Board(cfg, cache), port, hosts, load_assets()
+    return cfg, Board(cfg, cache, dimmer), port, hosts, load_assets()
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -568,6 +772,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     print(f"  Govee requests left today: {max(board.rig.budget.remaining(), 0)} "
           f"of {cfg.settings.daily_request_budget}.")
     print(f"  Answers to these names only: {names}.")
+    dimmer = board.dimmer
+    print(f"  Brightness slider: {dimmer.levels} levels, from {dimmer.lowest:g} to {dimmer.highest:g} "
+          f"times what a scene says. It starts at the middle: as written.")
     if args.check:
         print(f"  Check only: it would listen on http://{BIND}:{port}/ and nowhere else.")
         return 0

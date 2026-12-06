@@ -58,7 +58,7 @@ except ImportError:  # pragma: no cover
              "This tool runs in its own environment, .venv. Set it up with the two commands\n"
              "under Setup in README.md, then use scenes.bat or start-board.bat.")
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 
 RGB = Tuple[int, int, int]
 
@@ -607,6 +607,8 @@ class Cloud:
         self.budget = budget
         self.min_interval = min_interval
         self._last: Dict[str, float] = {}
+        self._turns: Dict[str, threading.Lock] = {}   # one command at a time per light
+        self._turns_guard = threading.Lock()
 
     def _request(self, method: str, path: str, body: Optional[dict] = None) -> dict:
         url = API_BASE + API_PREFIX + path
@@ -674,18 +676,24 @@ class Cloud:
         return None
 
     def control(self, sku: str, device: str, cap_type: str, instance: str, value: Any) -> dict:
-        last = self._last.get(device)
-        if last is not None:
-            gap = self.min_interval - (time.monotonic() - last)
-            if gap > 0:
-                time.sleep(gap)
-        body = {"requestId": str(uuid.uuid4()),
-                "payload": {"sku": sku, "device": device,
-                            "capability": {"type": cap_type, "instance": instance, "value": value}}}
-        try:
-            return self._request("POST", "/device/control", body)
-        finally:
-            self._last[device] = time.monotonic()
+        # Two threads can address one light: an animation stepping its colour
+        # while the scene board changes its brightness. Each light takes its
+        # commands one at a time, spaced by min_interval, whoever sends them.
+        with self._turns_guard:
+            turn = self._turns.setdefault(device, threading.Lock())
+        with turn:
+            last = self._last.get(device)
+            if last is not None:
+                gap = self.min_interval - (time.monotonic() - last)
+                if gap > 0:
+                    time.sleep(gap)
+            body = {"requestId": str(uuid.uuid4()),
+                    "payload": {"sku": sku, "device": device,
+                                "capability": {"type": cap_type, "instance": instance, "value": value}}}
+            try:
+                return self._request("POST", "/device/control", body)
+            finally:
+                self._last[device] = time.monotonic()
 
     def scene_options(self, sku: str, device: str, diy: bool) -> List[dict]:
         """Capabilities listing the built-in (or DIY) scenes for one device."""

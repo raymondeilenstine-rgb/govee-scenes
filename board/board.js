@@ -1,6 +1,6 @@
 // Scene board page. It asks the board on this computer for the scenes, draws
-// one tile per scene, and sends a tap back as "apply this scene". It chooses
-// nothing itself.
+// one tile per scene, and sends a tap back as "apply this scene". The slider
+// sends "this brightness level". The page chooses nothing itself.
 (() => {
   "use strict";
 
@@ -18,6 +18,12 @@
   const offButton = document.getElementById("off");
   const main = document.getElementById("scenes");
   const budgetLine = document.getElementById("budget");
+  const dimBox = document.getElementById("dim");
+  const dimRange = document.getElementById("dim-range");
+  const dimValue = document.getElementById("dim-value");
+  const dimTicks = document.getElementById("dim-ticks");
+  const dimDown = document.getElementById("dim-down");
+  const dimUp = document.getElementById("dim-up");
 
   let scenes = [];           // from /api/scenes
   let runChoices = [30, 60, 120];
@@ -28,6 +34,14 @@
   let sending = false;
   let timer = null;
   const tiles = new Map();   // scene name -> {button, note, scene}
+  const lamps = [];          // every lamp drawn on a tile: {el, brightness}
+
+  // The brightness slider. The board holds the level; the page shows it.
+  let dim = null;            // from /api/scenes: {min, max, factors, labels}
+  let shown = 0;             // the level the slider is showing
+  let wanted = null;         // a level asked for that the board has not confirmed yet
+  let dragging = false;      // the thumb is being moved
+  let dimSending = false;
 
   // ---- talking to the board ----------------------------------------------
 
@@ -74,10 +88,47 @@
       el.style.setProperty("--fill", fill);
       el.style.setProperty("--glow", colours[Math.floor(colours.length / 2)]);
     }
-    const brightness = typeof lamp.brightness === "number" ? lamp.brightness : 60;
-    el.style.setProperty("--b", String(Math.min(Math.max(brightness, 5), 100) / 100));
     el.style.setProperty("--x", `${((index + 0.5) / count) * 100}%`);
+    lamps.push({ el, brightness: lamp.brightness });
     return el;
+  }
+
+  // What the board would send a lamp at a level: the same sum as scene_board.py.
+  function atLevel(brightness, level) {
+    if (!dim || level === 0) return brightness;
+    const factor = dim.factors[level - dim.min];
+    return Math.min(Math.max(Math.floor(brightness * factor + 0.5), 1), 100);
+  }
+
+  // Light every tile the way its scene would look at this level.
+  function drawLamps(level) {
+    for (const lamp of lamps) {
+      const brightness = typeof lamp.brightness === "number" ? atLevel(lamp.brightness, level) : 60;
+      lamp.el.style.setProperty("--b", String(Math.min(Math.max(brightness, 5), 100) / 100));
+    }
+  }
+
+  function showLevel(level) {
+    shown = level;
+    dimRange.value = String(level);
+    const label = dim.labels[level - dim.min];
+    const text = label.charAt(0).toUpperCase() + label.slice(1);
+    dimValue.textContent = text;
+    dimRange.setAttribute("aria-valuetext", text);
+    drawLamps(level);
+  }
+
+  function drawDimmer() {
+    dimRange.min = String(dim.min);
+    dimRange.max = String(dim.max);
+    dimTicks.replaceChildren();
+    for (let level = dim.min; level <= dim.max; level += 1) {
+      const tick = document.createElement("span");
+      if (level === 0) tick.className = "is-middle";
+      dimTicks.append(tick);
+    }
+    dimBox.hidden = false;
+    showLevel(state && state.brightness ? state.brightness.level : 0);
   }
 
   function tileElement(scene) {
@@ -133,6 +184,7 @@
   function drawScenes() {
     main.replaceChildren();
     tiles.clear();
+    lamps.length = 0;
     for (const [key, label] of GROUPS) {
       const members = scenes.filter((scene) => scene.group === key);
       if (!members.length) continue;
@@ -151,6 +203,7 @@
       main.append(section);
     }
     main.setAttribute("aria-busy", "false");
+    drawLamps(shown);
   }
 
   function drawState() {
@@ -177,21 +230,33 @@
     nowBox.className = `now ${mood}`.trim();
     stopButton.hidden = !running || !reachable;
 
-    // The tile for what is running, or for the last scene that was sent.
+    // The tile for what is running, or for the still scene that was sent last.
+    const sent = state && state.current;
     let current = null;
     let currentNote = "";
     if (running) {
       current = running.scene;
       currentNote = `Running until ${clock(running.until)}`;
-    } else if (last && last.ok && last.action === "apply") {
-      current = last.scene;
-      currentNote = `Sent at ${clock(last.at)}`;
+    } else if (sent && !sent.moving) {
+      current = sent.scene;
+      currentNote = `Sent at ${clock(sent.at)}`;
     }
     for (const [name, tile] of tiles) {
       const isCurrent = reachable && name === current;
       tile.button.classList.toggle("is-current", isCurrent);
       tile.note.textContent = isCurrent ? currentNote : tile.scene.description;
       tile.button.disabled = !reachable || Boolean(spent);
+    }
+
+    if (dim) {
+      // Follow the board, unless the thumb is in hand or a level is on its way.
+      if (state && state.brightness && wanted === null && !dragging && state.brightness.level !== shown) {
+        showLevel(state.brightness.level);
+      }
+      const locked = !reachable || !state || Boolean(spent);
+      dimRange.disabled = locked;
+      dimDown.disabled = locked || shown <= dim.min;
+      dimUp.disabled = locked || shown >= dim.max;
     }
 
     if (state) {
@@ -230,6 +295,7 @@
     const reply = await ask("/api/scenes");
     if (!reply.ok) throw new Error("scenes");
     scenes = reply.data.scenes;
+    dim = reply.data.brightness || null;
     runChoices = reply.data.run_minutes;
     runMinutes = reply.data.default_minutes;
     try {
@@ -237,6 +303,7 @@
       if (runChoices.includes(saved)) runMinutes = saved;
     } catch (_) { /* fine without it */ }
     drawScenes();
+    if (dim) drawDimmer();
   }
 
   // ---- doing things ------------------------------------------------------
@@ -268,6 +335,67 @@
     if (scene.group === "moving") body.minutes = runMinutes;
     send("/api/apply", body, tiles.get(scene.name).button);
   }
+
+  // The slider. Only the newest level asked for is sent: if the thumb moves
+  // again while one is on its way, the next one goes when that one is back.
+  async function pushLevel() {
+    if (dimSending) return;
+    dimSending = true;
+    notice = null;
+    dimBox.setAttribute("aria-busy", "true");
+    try {
+      while (wanted !== null) {
+        const level = wanted;
+        if (state && state.brightness && state.brightness.level === level) {
+          wanted = null;
+          break;
+        }
+        const reply = await ask("/api/brightness", { level });
+        reachable = true;
+        if (reply.data.state) state = reply.data.state;
+        if (!reply.ok) {
+          notice = { text: reply.data.text || "That did not work.", error: true, until: Date.now() + 9000 };
+          wanted = null;
+        } else if (wanted === level) {
+          notice = { text: `${reply.data.text}.`, error: false, until: Date.now() + 4000 };
+          wanted = null;
+        }
+      }
+    } catch (_) {
+      reachable = false;
+      wanted = null;
+    } finally {
+      dimSending = false;
+      dimBox.removeAttribute("aria-busy");
+      drawState();
+      schedule();
+    }
+  }
+
+  function want(level) {
+    if (!dim || !state) return;
+    const next = Math.min(Math.max(level, dim.min), dim.max);
+    showLevel(next);
+    wanted = next;
+    drawState();
+    pushLevel();
+  }
+
+  dimRange.addEventListener("input", () => {
+    if (!dim) return;
+    dragging = true;
+    showLevel(Number(dimRange.value));
+  });
+  dimRange.addEventListener("change", () => {
+    dragging = false;
+    want(Number(dimRange.value));
+  });
+  // A drag that ends where it began fires no "change", so let go here as well.
+  for (const type of ["pointerup", "pointercancel", "blur"]) {
+    dimRange.addEventListener(type, () => setTimeout(() => { dragging = false; }, 250));
+  }
+  dimDown.addEventListener("click", () => want(shown - 1));
+  dimUp.addEventListener("click", () => want(shown + 1));
 
   stopButton.addEventListener("click", () => send("/api/stop", {}, stopButton));
   offButton.addEventListener("click", () => send("/api/off", {}, offButton));

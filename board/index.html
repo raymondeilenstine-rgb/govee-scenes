@@ -17,12 +17,27 @@
     <p id="now-text">Loading the scenes</p>
     <button type="button" id="stop" class="pill" hidden>Stop</button>
   </div>
+  <div class="dim" id="dim" hidden>
+    <div class="dim-head">
+      <label for="dim-range">Brightness</label>
+      <output id="dim-value" for="dim-range"></output>
+    </div>
+    <div class="dim-row">
+      <button type="button" id="dim-down" class="step" aria-label="One level dimmer">&minus;</button>
+      <div class="dim-slide">
+        <div class="ticks" id="dim-ticks" aria-hidden="true"></div>
+        <input type="range" id="dim-range" min="-4" max="4" step="1" value="0">
+      </div>
+      <button type="button" id="dim-up" class="step" aria-label="One level brighter">+</button>
+    </div>
+  </div>
 </header>
 
 <main id="scenes" aria-busy="true"></main>
 
 <footer class="foot">
   <p id="budget"></p>
+  <p>Brightness moves every lamp up or down from what the scene gives it, so lamps a scene sets apart stay apart. The middle is each scene as written.</p>
   <p>“Sent” means Govee accepted the command. Look at the lamps to be sure.</p>
 </footer>
 
